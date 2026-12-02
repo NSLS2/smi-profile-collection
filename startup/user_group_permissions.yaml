@@ -48,10 +48,10 @@ user_groups:
       - ":^fast_align"                   # fast_align, fast_align_procedure
       - "bisection_search_plan"          # alignment sub-plan (motor bisection to target intensity)
       # profile acquisition / motion plans -----------------------------------------------------
-      - "mv"                             # workstation: on-axis camera exposure only
+      - "mv"                             # camera exposure, sample axes, WAXS arc or photon energy
       - "load_sample"                    # resolve a shared bookmark, move piezo XYZ only
       - "move_piezo_xy"                  # reviewed on-axis camera preview, X/Y only
-      - "mvr"                            # workstation: sample piezo X only
+      - "mvr"                            # workstation: one sample stage or piezo axis
       - "move_energy"                    # energy.py: move the DCM/IVU to a target energy
       - "det_exposure_time"              # pilatus.py: set detector exposure (message-pure generator)
       - "multi_count"                    # pilatus.py: count multiple detectors

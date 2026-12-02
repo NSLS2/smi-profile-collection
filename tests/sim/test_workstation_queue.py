@@ -18,6 +18,10 @@ def worker():
     exposure = Signal(name='OAV_cam_acquire_time', value=1.)
     x = Signal(name='piezo_x', value=3.)
     ns = workstation_surface({'OAV': SimpleNamespace(cam=SimpleNamespace(acquire_time=exposure)),
+                              'waxs': SimpleNamespace(arc=Signal(name='arc', value=0.)),
+                              'energy': Signal(name='energy', value=10000.),
+                              'stage': SimpleNamespace(**{a: Signal(name=a, value=0.)
+                                  for a in ('x', 'y', 'z', 'theta', 'chi', 'phi')}),
                               'piezo': SimpleNamespace(x=x, y=Signal(name='y', value=2.),
                                   **{k: Signal(name=k, value=0.) for k in ('z','th','ch')})})
     plans, devices, ps, ds = existing_plans_and_devices_from_nspace(nspace=ns, max_depth=1)
@@ -47,7 +51,7 @@ def test_workstation_items(worker, group):
         re(p['callable'](*p['args'], **p['kwargs']))
         assert target.get() == pytest.approx(expected)
     with pytest.raises(RuntimeError):
-        prepare(group, 'mv', 'sample_piezo_x', .2)
+        prepare(group, 'mvr', 'energy', .2)
     y = prepare(group, 'mvr', 'sample_piezo_y', .05)
     re(y['callable'](*y['args'], **y['kwargs']))
     assert y['args'][0].get() == pytest.approx(2.05)
@@ -61,10 +65,34 @@ def test_workstation_items(worker, group):
         assert x.get() == pytest.approx(2.9)
 
 
+@pytest.mark.parametrize('group', ['primary', 'gui'])
+def test_absolute_and_relative_targets(worker, group):
+    exposure, _, _, prepare = worker
+    engine = RunEngine({})
+
+    def run(plan, alias, value):
+        item = prepare(group, plan, alias, value)
+        engine(item['callable'](*item['args'], **item['kwargs']))
+        return item['args'][0].get()
+
+    for axis in ('x', 'y', 'z', 'theta', 'chi', 'phi'):
+        assert run('mv', 'stage_' + axis, 3.) == 3.
+        assert run('mvr', 'stage_' + axis, -1.) == 2.
+    for axis in ('x', 'y', 'z', 'th', 'chi'):
+        assert run('mv', 'sample_piezo_' + axis, 3.) == 3.
+    assert run('mv', 'waxs_arc', 7.) == 7.
+    assert run('mv', 'energy', 11000.) == 11000.
+    with pytest.raises(RuntimeError):
+        prepare(group, 'mvr', 'waxs_arc', 1.)
+    with pytest.raises(ValueError):
+        run('mv', 'oav_acquire_time', 3.)
+    assert exposure.get() == 1.
+
+
 def test_missing_targets_not_advertised():
     assert not workstation_surface({})
     assert set(workstation_surface({'piezo': SimpleNamespace(x=Signal(name='x'))})) == {
-        'sample_piezo_x', 'mvr'}
+        'sample_piezo_x', 'mv', 'mvr'}
 
 
 @pytest.mark.parametrize('group', ['primary','gui'])

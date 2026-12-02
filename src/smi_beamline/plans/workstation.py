@@ -17,33 +17,49 @@ def _target(*aliases):
 def workstation_surface(namespace):
     """Expose only bindings the device factory actually loaded; create no PVs."""
     surface = {}
-    if namespace.get('OAV') is not None:
-        exposure = namespace['OAV'].cam.acquire_time
-
-        @_target('oav_acquire_time')
-        def mv(device, value: float):
-            """Set on-axis microscope exposure in seconds (one target only)."""
-            if device is not exposure or not math.isfinite(value) or not .0001 <= value <= 2:
-                raise ValueError('Expected on-axis camera exposure in [0.0001, 2] seconds')
-            yield from bps.mv(device, value)
-
-        surface.update(oav_acquire_time=exposure, mv=mv)
-
     axes = {}
     for alias, attr in [('x', 'x'), ('y', 'y'), ('z', 'z'), ('th', 'th'), ('chi', 'ch')]:
         motor = getattr(namespace.get('piezo'), attr, None)
         if motor is not None:
             axes['sample_piezo_' + alias] = motor
+    for attr in ('x', 'y', 'z', 'theta', 'chi', 'phi'):
+        motor = getattr(namespace.get('stage'), attr, None)
+        if motor is not None:
+            axes['stage_' + attr] = motor
+
+    absolute = dict(axes)
+    arc = getattr(namespace.get('waxs'), 'arc', None)
+    if arc is not None:
+        absolute['waxs_arc'] = arc
+    if namespace.get('energy') is not None:
+        absolute['energy'] = namespace['energy']
+    exposure = None
+    if namespace.get('OAV') is not None:
+        exposure = namespace['OAV'].cam.acquire_time
+        absolute['oav_acquire_time'] = exposure
+
+    if absolute:
+        @_target(*absolute)
+        def mv(device, value: float):
+            """Set exposure (s), a sample axis, WAXS angle (deg), or photon energy (eV)."""
+            if not any(device is target for target in absolute.values()) or not math.isfinite(value):
+                raise ValueError('Expected an approved absolute target and finite value')
+            if device is exposure and not .0001 <= value <= 2:
+                raise ValueError('Expected on-axis camera exposure in [0.0001, 2] seconds')
+            yield from bps.mv(device, value)
+
+        surface.update(absolute, mv=mv)
+
     if axes:
 
         @_target(*axes)
         def mvr(device, delta: float):
-            """Jog one sample piezo axis by a relative displacement in native motor units."""
+            """Jog one sample stage or piezo axis in native motor units."""
             if not any(device is axis for axis in axes.values()) or not math.isfinite(delta):
-                raise ValueError('Expected a configured sample piezo axis and finite displacement')
+                raise ValueError('Expected a configured sample axis and finite displacement')
             yield from bps.mvr(device, delta)
 
-        surface.update(axes, mvr=mvr)
+        surface['mvr'] = mvr
     if {'sample_piezo_x', 'sample_piezo_y'} <= axes.keys():
         def move_piezo_xy(x0: float, y0: float, dx: float, dy: float):
             """Move piezo X and Y to a reviewed target (um); reject a stale origin."""
