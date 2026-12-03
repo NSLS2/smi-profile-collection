@@ -24,7 +24,7 @@ import time
 from smi_beamline.devices import _context
 from smi_beamline.plans.re_status import no_re_busy_lock
 
-def det_exposure_time(exp_t, meas_t=1, period_delay=0.001):
+def det_exposure_time(exp_t: float, meas_t: float = 1, period_delay: float = 0.001):
     """
     Set the exposure time / image count on the Pilatus 2M and 900KW
     (and the Amptek, when present) as a Bluesky **plan**.
