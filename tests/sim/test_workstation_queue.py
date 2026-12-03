@@ -7,10 +7,17 @@ from bluesky import RunEngine
 from bluesky_queueserver.manager.profile_ops import (
     existing_plans_and_devices_from_nspace, load_allowed_plans_and_devices, prepare_plan,
 )
-from ophyd import Signal
+from ophyd import Component, Signal
 import pytest
 
 from smi_beamline.plans.workstation import sample_loading_surface, workstation_surface
+from smi_beamline.devices.pilatus import WAXS_Motors
+
+
+class SimWaxs(WAXS_Motors):
+    arc = Component(Signal, value=0.)
+    bs_x = Component(Signal, value=0.)
+    bs_y = Component(Signal, value=0.)
 
 
 @pytest.fixture
@@ -18,7 +25,7 @@ def worker():
     exposure = Signal(name='OAV_cam_acquire_time', value=1.)
     x = Signal(name='piezo_x', value=3.)
     ns = workstation_surface({'OAV': SimpleNamespace(cam=SimpleNamespace(acquire_time=exposure)),
-                              'waxs': SimpleNamespace(arc=Signal(name='arc', value=0.)),
+                              'waxs': SimWaxs(name='pil900KW_motors'),
                               'energy': Signal(name='energy', value=10000.),
                               'attenuation': Signal(name='attenuation', value=1.),
                               'stage': SimpleNamespace(**{a: Signal(name=a, value=0.)
@@ -94,6 +101,24 @@ def test_absolute_and_relative_targets(worker, group):
     with pytest.raises(ValueError):
         run('mv', 'oav_acquire_time', 3.)
     assert exposure.get() == 1.
+
+
+@pytest.mark.parametrize('group', ['primary', 'gui'])
+def test_coordinated_waxs_target(worker, group):
+    _, _, _, prepare = worker
+    engine = RunEngine({})
+    item = prepare(group, 'mv', 'waxs', 7.)
+    waxs = item['args'][0]
+    engine(item['callable'](*item['args']))
+    assert waxs.arc.get() == 7.
+    assert waxs.bs_x.get() == pytest.approx(waxs.calc_waxs_bsx(7.))
+    rejected = prepare(group, 'mv', 'waxs', 12.)
+    with pytest.raises(ValueError, match='beamstop'):
+        engine(rejected['callable'](*rejected['args']))
+    assert waxs.arc.get() == 7.
+    assert waxs.bs_x.get() == pytest.approx(waxs.calc_waxs_bsx(7.))
+    with pytest.raises(RuntimeError):
+        prepare(group, 'mvr', 'waxs', 1.)
 
 
 def test_missing_targets_not_advertised():

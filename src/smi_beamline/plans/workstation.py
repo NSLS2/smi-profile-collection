@@ -28,7 +28,10 @@ def workstation_surface(namespace):
             axes['stage_' + attr] = motor
 
     absolute = dict(axes)
-    arc = getattr(namespace.get('waxs'), 'arc', None)
+    waxs = namespace.get('waxs')
+    if callable(getattr(waxs, 'set', None)):
+        absolute['waxs'] = waxs
+    arc = getattr(waxs, 'arc', None)
     if arc is not None:
         absolute['waxs_arc'] = arc
     if namespace.get('energy') is not None:
@@ -44,7 +47,10 @@ def workstation_surface(namespace):
     if absolute:
         @_target(*absolute)
         def mv(device, value: float):
-            """Set exposure (s), a sample axis, WAXS angle (deg), energy (eV), or attenuation (1/T)."""
+            """Set exposure (s), a sample axis, WAXS angle (deg), energy (eV), or attenuation (1/T).
+
+            For WAXS, ``waxs`` coordinates the arc and beamstop X; ``waxs_arc`` moves only the arc.
+            """
             if not any(device is target for target in absolute.values()) or not math.isfinite(value):
                 raise ValueError('Expected an approved absolute target and finite value')
             if device is exposure and not .0001 <= value <= 2:
