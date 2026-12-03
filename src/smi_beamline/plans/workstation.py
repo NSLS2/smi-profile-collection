@@ -33,6 +33,9 @@ def workstation_surface(namespace):
         absolute['waxs_arc'] = arc
     if namespace.get('energy') is not None:
         absolute['energy'] = namespace['energy']
+    attenuation = namespace.get('attenuation')
+    if attenuation is not None:
+        absolute['attenuation'] = attenuation
     exposure = None
     if namespace.get('OAV') is not None:
         exposure = namespace['OAV'].cam.acquire_time
@@ -41,11 +44,13 @@ def workstation_surface(namespace):
     if absolute:
         @_target(*absolute)
         def mv(device, value: float):
-            """Set exposure (s), a sample axis, WAXS angle (deg), or photon energy (eV)."""
+            """Set exposure (s), a sample axis, WAXS angle (deg), energy (eV), or attenuation (1/T)."""
             if not any(device is target for target in absolute.values()) or not math.isfinite(value):
                 raise ValueError('Expected an approved absolute target and finite value')
             if device is exposure and not .0001 <= value <= 2:
                 raise ValueError('Expected on-axis camera exposure in [0.0001, 2] seconds')
+            if device is attenuation and value < 1:
+                raise ValueError('Expected attenuation factor >= 1 (1/transmission)')
             yield from bps.mv(device, value)
 
         surface.update(absolute, mv=mv)

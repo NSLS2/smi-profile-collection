@@ -66,6 +66,7 @@ CARDS = [
          kind="menu", links=(link("command:positions", "Read or move sample axes"),
              link("command:relscan", "Relative sample-axis scans"), EXPOSURE,
               link("command:snaps", "Detector snapshots"), link("command:shutter", "Photon shutter"),
+              link("command:feedback", "Turn DCM pitch and roll feedback on or off"),
               link("command:attenuation", "Read or set attenuation"),
               link("command:waxs-vacuum", "Vent or pump WAXS"),
              link("command:status", "Read beamline status"), link("runengine", "RunEngine and run control"))),
@@ -239,9 +240,15 @@ CARDS = [
               "RE(shclose()) executes it. Use only when intending this hardware action.")),
          links=(link("runengine", "Why a generator?"), link("command:status", "Shutter status")),
          source="src/smi_beamline/instances/shutter.py; motor_magics.py"),
+    Card("command:feedback", "DCM pitch and roll feedback", "Switch both feedback loops without moving a shutter.",
+         kind="command", aliases=("feedback_on", "feedback_off"),
+         sections=(("RunEngine plans", "RE(feedback_on()) enables both loops. RE(feedback_off()) disables both."),
+                   ("QueueServer", "Select feedback_on or feedback_off; neither takes arguments.")),
+         links=(link("command:shutter", "Photon shutter actions"),), source="src/smi_beamline/instances/energy.py"),
     Card("command:attenuation", "Read or set attenuation", "Report current attenuation or request a factor at the current energy.",
          kind="command", aliases=("a", "attenuation"), keywords=("attenuator", "transmission", "foils"),
          sections=(("Terminal syntax", "%a       read current attenuation\n%a 1234  request attenuation factor 1234"),
+             ("QueueServer", "Use mv with device attenuation and an absolute factor (1/T) of at least 1."),
              ("Meaning", "Factor is 1/transmission; use a finite value >= 1. A factor of 1 removes "
               "attenuation. Foil selection can approximate the requested value; the achieved factor, "
               "transmission, energy and inserted foils are read back after success."),

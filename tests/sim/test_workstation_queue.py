@@ -20,6 +20,7 @@ def worker():
     ns = workstation_surface({'OAV': SimpleNamespace(cam=SimpleNamespace(acquire_time=exposure)),
                               'waxs': SimpleNamespace(arc=Signal(name='arc', value=0.)),
                               'energy': Signal(name='energy', value=10000.),
+                              'attenuation': Signal(name='attenuation', value=1.),
                               'stage': SimpleNamespace(**{a: Signal(name=a, value=0.)
                                   for a in ('x', 'y', 'z', 'theta', 'chi', 'phi')}),
                               'piezo': SimpleNamespace(x=x, y=Signal(name='y', value=2.),
@@ -82,6 +83,12 @@ def test_absolute_and_relative_targets(worker, group):
         assert run('mv', 'sample_piezo_' + axis, 3.) == 3.
     assert run('mv', 'waxs_arc', 7.) == 7.
     assert run('mv', 'energy', 11000.) == 11000.
+    assert run('mv', 'attenuation', 100.) == 100.
+    with pytest.raises(ValueError, match='attenuation factor'):
+        run('mv', 'attenuation', .5)
+    assert prepare(group, 'mv', 'attenuation', 1.)['args'][0].get() == 100.
+    with pytest.raises(RuntimeError):
+        prepare(group, 'mvr', 'attenuation', 2.)
     with pytest.raises(RuntimeError):
         prepare(group, 'mvr', 'waxs_arc', 1.)
     with pytest.raises(ValueError):

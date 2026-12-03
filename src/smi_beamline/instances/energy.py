@@ -67,6 +67,16 @@ import bluesky.plan_stubs as bps
 from smi_beamline.plans.harmonic_lock import with_harmonic_lock as _with_harmonic_lock
 
 
+def feedback_on():
+    """Enable DCM pitch and roll feedback without moving the photon shutter."""
+    yield from bps.mv(manual_PID_disable_pitch, "0", manual_PID_disable_roll, "0")
+
+
+def feedback_off():
+    """Disable DCM pitch and roll feedback without moving the photon shutter."""
+    yield from bps.mv(manual_PID_disable_pitch, "1", manual_PID_disable_roll, "1")
+
+
 def with_harmonic_lock(plan, start, stop, *, harmonic=None, max_harmonic=None,
                        gap_margin_um=0):
     """Run a plan on one harmonic spanning start..stop (eV), restoring the previous lock.

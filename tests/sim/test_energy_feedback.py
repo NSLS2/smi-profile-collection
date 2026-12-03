@@ -9,6 +9,8 @@ re-enable feedback before re-raising -- is testable fast with fakes (a fake Epic
 This guards the property you care about: an energy move inside a plan must never leave the DCM
 pitch/roll feedback OFF.
 """
+from pathlib import Path
+import runpy
 import warnings
 
 import pytest
@@ -37,6 +39,34 @@ def fake_energy():
     _seed(en.pitch_feedback_disabled, "0")   # feedback ON
     _seed(en.roll_feedback_disabled, "0")
     return en
+
+
+def test_standalone_feedback_plans(fake_energy, monkeypatch):
+    import ophyd
+    from ophyd.sim import make_fake_device
+    from bluesky_queueserver.manager.profile_ops import (
+        existing_plans_and_devices_from_nspace, load_allowed_plans_and_devices,
+    )
+    from smi_beamline.devices import energy as devices
+
+    monkeypatch.setattr(devices, 'Energy', lambda *args, **kwargs: fake_energy)
+    monkeypatch.setattr(devices, 'DCMInternals', make_fake_device(devices.DCMInternals))
+    monkeypatch.setattr(ophyd, 'EpicsMotor', make_fake_device(ophyd.EpicsMotor))
+    bindings = runpy.run_module('smi_beamline.instances.energy')
+    ns = {name: bindings[name] for name in ('feedback_on', 'feedback_off', 'feedback')}
+    plans, devices_by_name, _, _ = existing_plans_and_devices_from_nspace(nspace=ns)
+    permissions = Path(__file__).resolve().parents[2] / 'startup/user_group_permissions.yaml'
+    allowed, _ = load_allowed_plans_and_devices(existing_plans=plans, existing_devices=devices_by_name,
+                                                path_user_group_permissions=str(permissions))
+    for group in ('primary', 'gui'):
+        assert set(allowed[group]) == {'feedback_on', 'feedback_off'}
+        assert all(not plan['parameters'] for plan in allowed[group].values())
+
+    engine = RunEngine({})
+    for plan, expected in [('feedback_off', '1'), ('feedback_on', '0')]:
+        engine(ns[plan]())
+        assert fake_energy.pitch_feedback_disabled.get() == expected
+        assert fake_energy.roll_feedback_disabled.get() == expected
 
 
 def test_energy_set_disables_then_reenables_feedback_on_failed_move(fake_energy):

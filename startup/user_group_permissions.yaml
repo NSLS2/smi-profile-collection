@@ -48,7 +48,7 @@ user_groups:
       - ":^fast_align"                   # fast_align, fast_align_procedure
       - "bisection_search_plan"          # alignment sub-plan (motor bisection to target intensity)
       # profile acquisition / motion plans -----------------------------------------------------
-      - "mv"                             # camera exposure, sample axes, WAXS arc or photon energy
+      - "mv"                             # exposure, sample axes, WAXS arc, energy or attenuation factor
       - "load_sample"                    # resolve a shared bookmark, move piezo XYZ only
       - "move_piezo_xy"                  # reviewed on-axis camera preview, X/Y only
       - "mvr"                            # workstation: one sample stage or piezo axis
@@ -57,6 +57,8 @@ user_groups:
       - "multi_count"                    # pilatus.py: count multiple detectors
       - "shopen"                         # shutter.py: open the photon shutter (+feedback)
       - "shclose"                        # shutter.py: close the photon shutter
+      - "feedback_on"                    # DCM pitch and roll only; no shutter action
+      - "feedback_off"
       - "purge_cryo"                     # utils.py: cryo-cooler purge sequence
       - ":^save_bimorph$"                # mirrors.py bimorph state plans
       - ":^stage_bimorph$"
@@ -173,6 +175,8 @@ user_groups:
   # ------------------------------------------------------------------------------------------
   gui:
     allowed_plans:
+      - "feedback_on"
+      - "feedback_off"
       - "move_piezo_xy"
       - "load_sample"
       - "mv"
