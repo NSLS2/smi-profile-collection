@@ -138,8 +138,9 @@ CARDS = [
          source="src/smi_beamline/devices/pilatus.py; instances/beamstop.py"),
     Card("pil900KW.motors", "WAXS arc and beamstop", "Arc angle (degrees), beamstop X and beamstop Y form a coupled setup.",
          kind="component", aliases=("waxs",), keywords=("waxs_bs", "waxs position", "arc", "beamstop"),
-         sections=(("Current source restriction", "WAXS_Motors.set restricts the arc while the X beamstop "
-                    "is documented as unplugged. Direct arc moves bypass that composite method. "
+         sections=(("Current source restriction", "WAXS_Motors.set tracks the beam with beamstop X through "
+                    "10.1 degrees, rejects angles above 10.1 through 13 degrees, and parks X above 13 degrees. "
+                    "Direct arc moves bypass beamstop positioning and this angle check. "
                     "This guide does not recommend arbitrary arc/beamstop moves; ask a beamline scientist."),
                    ("Identity", "waxs is the same object as pil900KW.motors. waxs_bs is a separate "
                     "motor object on the same hardware as waxs.bs_x.")),
