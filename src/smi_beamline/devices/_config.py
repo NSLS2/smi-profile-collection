@@ -75,6 +75,8 @@ CONFIG_KEYS = {
         "Named bimorph configurations: {state_name: {'hfm': [16 V], 'vfm': [16 V]}}. "
         "Saved from live GET-VOUT; staged/applied by load_bimorph.",
     ),
+    "waxs_bs_y_grazing_mm": (-0.05, "WAXS beamstop Y for the direct beam and low-angle reflections (mm)."),
+    "waxs_bs_y_transmission_mm": (-7.0, "WAXS beamstop Y for the direct beam in transmission (mm)."),
     # --- SAXS Pilatus beam-center / beamstop offsets (smiclasses/pilatus.py) ---
     # (already migrated to mdsave by hand; registered here so persist_from_signals can write them
     #  and the keys are documented in one place.  Defaults match the class-body seeds.)

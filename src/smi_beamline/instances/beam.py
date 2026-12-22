@@ -7,7 +7,7 @@ import os
 import bluesky.plan_stubs as bps
 from smi_beamline.instances.pilatus import pil2m_pos
 from smi_beamline.instances.beamstop import saxs_bs
-from smi_beamline.devices import _context
+from smi_beamline.devices import _config, _context
 RE = _context.get_re()
 from smi_beamline.instances.attenuators import (att1_1, att1_2, att1_3, att1_4, att1_5, att1_6, att1_7, att1_8, att1_9, att1_10, att1_11, att1_12,
                                  att2_1, att2_2, att2_3, att2_4, att2_5, att2_6, att2_7, att2_8, att2_9, att2_10, att2_11, att2_12,
@@ -182,13 +182,20 @@ class SMIBeam(object):
             yield from bps.sleep(wait_time)
             foil_st = yield from bps.read(foil)
 
-    def calc_bswaxs_posy(self):
-        # Move the waxs beamstop up for safety. If tender, covers up to 1deg ai, if hard, covers up to 0.4deg ai
-        if self.dcm.energy.position < 6000:
-            yield from bps.mv(waxs.bs_y, -0.05)
-        else:
-            # it is -7 for transmission, around -2 to -3 for reflection
-            yield from bps.mv(waxs.bs_y, -0.05)
+    @staticmethod
+    def waxs_bs_y_target(method):
+        """Return the configured WAXS beamstop Y position in mm."""
+        if method not in ("grazing", "transmission"):
+            raise ValueError("method must be 'grazing' or 'transmission'")
+        key = f"waxs_bs_y_{method}_mm"
+        # Use the default for an unset key, but propagate a failed calibration read.
+        position = _context.get_config().get(key, _config.CONFIG_KEYS[key][0])
+        if type(position) not in (int, float) or not np.isfinite(position):
+            raise ValueError(f"Invalid WAXS beamstop Y preset for {method}: {position!r}")
+        return position
+
+    def calc_bswaxs_posy(self, method="grazing"):
+        yield from bps.mv(waxs.bs_y, self.waxs_bs_y_target(method))
 
 # End class SMIBeam(object)
 ########################################
@@ -244,7 +251,7 @@ class SMI_Beamline(Beamline): # used in alignment
         # move beamstop (whichever is active) out of direct beam by 5 mm
         yield from pil2M.remove_beamstop()
 
-        # Move the waxs beamstop up for safety. If tender, covers up to 1deg ai, if hard, covers up to 0.4deg ai
+        # Alignment uses the grazing preset to intercept low-angle reflections as well.
         yield from SMIBeam().calc_bswaxs_posy()
 
         yield from self.setReflectedBeamROI(technique=technique)
@@ -259,13 +266,17 @@ class SMI_Beamline(Beamline): # used in alignment
             print('giwaxs mode: move waxs to 0 deg!')
             yield from bps.mv(waxs.arc, 0)
 
-    def modeMeasurement(self):
+    def modeMeasurement(self, *, method="grazing"):
+        """Restore beamstops before removing alignment attenuation.
+
+        Grazing (default) also intercepts low-angle reflections. Use
+        method="transmission" for the lower direct-beam-only preset.
+        Both presets must be verified under attenuation for the geometry in use.
         """
-        Set the beamline for measurments: bring the beamstop in and
-        remove the attenuator
-        """
+        waxs_y = SMIBeam.waxs_bs_y_target(method)
         # Move beamstop back into position
         yield from pil2M.restore_beamstop()
+        yield from bps.mv(waxs.bs_y, waxs_y)
 
         # Remove attenuators
         yield from SMIBeam().insertFoils("Measurement")

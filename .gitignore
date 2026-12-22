@@ -107,3 +107,6 @@ startup/.22-oav.py.swx
 # (qserver-list-plans-devices) so it always matches the deployed env; never commit it.
 startup/existing_plans_and_devices.yaml
 df
+
+# Generated AgB calibration arrays
+/startup/agb_z_calibration_results/*.npy

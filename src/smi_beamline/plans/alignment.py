@@ -353,7 +353,7 @@ def alignment_gisaxs_90deg(angle=0.15):
     bec._calc_derivative_and_stats = False
 
 @sample_name_decorator("alignment_gisaxs_doublestack")
-def alignement_gisaxs_doblestack(angle=0.15):
+def alignement_gisaxs_doblestack(angle=0.15, start_y=800):
     """
     Modification of teh regular alignement routine for the doble-stack. Since top row is out of the center of rotation of of theta, the alignement on teh direc does not work.
     Therefore, only teh height is aligned on the direct beam but the incident angle is aligned on the reflected beam with a small incident angle.
@@ -373,7 +373,7 @@ def alignement_gisaxs_doblestack(angle=0.15):
     yield from smi.setDirectBeamROI()
 
     # Scan height on the DB only
-    yield from align_gisaxs_height(800, 21, der=True)
+    yield from align_gisaxs_height(start_y, 21, der=True)
 
     # alignement of incident angle at ai = 0.1 deg so the alignement use the reflected roi not sitting on the db position
     yield from smi.setReflectedBeamROI(total_angle=0.1, technique="gisaxs")
@@ -402,7 +402,7 @@ def alignement_gisaxs_doblestack(angle=0.15):
 
 
 @sample_name_decorator("alignment_gisaxs_rough")
-def alignement_gisaxs_rough(angle=0.15):
+def alignement_gisaxs_rough(angle=0.15, start_y=800):
     """
     Modification of teh regular alignement routine for the doble-stack. Since top row is out of the center of rotation of of theta, the alignement on teh direc does not work.
     Therefore, only teh height is aligned on the direct beam but the incident angle is aligned on the reflected beam with a small incident angle.
@@ -422,9 +422,9 @@ def alignement_gisaxs_rough(angle=0.15):
     yield from smi.setDirectBeamROI()
 
     # Scan height on the DB only
-    yield from align_gisaxs_height(800, 21, der=True)
+    yield from align_gisaxs_height(start_y, 21, der=True)
     yield from align_gisaxs_th(2.0, 40)  # was 1.5 27
-    yield from align_gisaxs_height(800, 21, der=True)
+    yield from align_gisaxs_height(start_y, 21, der=True)
 
     cb=close_plots()
     yield from bpp.subs_wrapper(align_gisaxs_th(2.0, 40), cb) 
@@ -508,6 +508,7 @@ def alignement_gisaxs_hex(angle=0.1, rough_y=0.5):
 
     # Scan theta and height
     yield from align_gisaxs_height_hex(rough_y, 21, der=True)
+    #yield from align_gisaxs_th_hex(0.5, 21)
 
     yield from smi.setReflectedBeamROI(total_angle=0.4, technique="gisaxs")
     yield from align_gisaxs_th_hex(0.5, 31)
