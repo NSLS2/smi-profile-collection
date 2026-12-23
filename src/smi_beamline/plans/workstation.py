@@ -74,8 +74,8 @@ def workstation_surface(namespace):
     if {'sample_piezo_x', 'sample_piezo_y'} <= axes.keys():
         def move_piezo_xy(x0: float, y0: float, dx: float, dy: float):
             """Move piezo X and Y to a reviewed target (um); reject a stale origin."""
-            if not all(map(math.isfinite, (x0, y0, dx, dy))) or max(abs(dx), abs(dy)) > 100:
-                raise ValueError('XY commission move limited to 100 um per axis')
+            if not all(map(math.isfinite, (x0, y0, dx, dy))) or max(abs(dx), abs(dy)) > 10_000:
+                raise ValueError('XY move limited to 10,000 um per axis')
             moves = []
             for motor, origin, delta in ((axes['sample_piezo_x'], x0, dx),
                                          (axes['sample_piezo_y'], y0, dy)):

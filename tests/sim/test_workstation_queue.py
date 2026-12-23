@@ -137,10 +137,12 @@ def test_reviewed_pair_moves_xy_only_and_rejects_stale_or_excessive_moves(worker
         engine(item['callable'](*item['args']))
     run(3., 2., -1., 4.)
     assert (x.get(),y.get()) == (2.,6.)
-    for args in [(2., 2., 1., 2.), (2., 6., 0., 101.)]:
+    for args in [(2., 2., 1., 2.), (2., 6., 0., 10_001.), (2., 6., -10_001., 0.)]:
         with pytest.raises(ValueError):
             run(*args)
         assert (x.get(),y.get()) == (2.,6.)
+    run(2., 6., -10_000., 10_000.)
+    assert (x.get(),y.get()) == (-9_998., 10_006.)
 
 
 def test_load_sample_resolves_shared_refined_version_at_execution():
