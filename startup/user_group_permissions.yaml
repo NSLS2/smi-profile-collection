@@ -51,6 +51,7 @@ user_groups:
       - "mv"                             # exposure, sample axes, WAXS arc, energy or attenuation factor
       - "load_sample"                    # resolve a shared bookmark, move piezo XYZ only
       - "move_piezo_xy"                  # reviewed on-axis camera preview, X/Y only
+      - "move_huber_xy"
       - "mvr"                            # workstation: one sample stage or piezo axis
       - "move_energy"                    # energy.py: move the DCM/IVU to a target energy
       - "det_exposure_time"              # pilatus.py: set detector exposure (message-pure generator)
@@ -178,6 +179,7 @@ user_groups:
       - "feedback_on"
       - "feedback_off"
       - "move_piezo_xy"
+      - "move_huber_xy"
       - "load_sample"
       - "mv"
       - "mvr"

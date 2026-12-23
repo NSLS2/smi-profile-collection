@@ -71,23 +71,30 @@ def workstation_surface(namespace):
             yield from bps.mvr(device, delta)
 
         surface['mvr'] = mvr
+    def reviewed_xy(prefix, x0, y0, dx, dy, limit, tolerance, units):
+        if not all(map(math.isfinite, (x0, y0, dx, dy))) or max(abs(dx), abs(dy)) > limit:
+            raise ValueError(f'XY move limited to {limit:,} {units} per axis')
+        moves = []
+        for axis, origin, delta in (('x', x0, dx), ('y', y0, dy)):
+            motor = axes[prefix + axis]
+            now = float((yield from bps.rd(motor)))
+            if not math.isclose(now, origin, abs_tol=tolerance, rel_tol=0):
+                raise ValueError('Stage moved since preview; no XY move issued')
+            target = origin + delta
+            motor.check_value(target)
+            moves.extend((motor, target))
+        yield from bps.mv(*moves)
+
     if {'sample_piezo_x', 'sample_piezo_y'} <= axes.keys():
         def move_piezo_xy(x0: float, y0: float, dx: float, dy: float):
             """Move piezo X and Y to a reviewed target (um); reject a stale origin."""
-            if not all(map(math.isfinite, (x0, y0, dx, dy))) or max(abs(dx), abs(dy)) > 10_000:
-                raise ValueError('XY move limited to 10,000 um per axis')
-            moves = []
-            for motor, origin, delta in ((axes['sample_piezo_x'], x0, dx),
-                                         (axes['sample_piezo_y'], y0, dy)):
-                now = float((yield from bps.rd(motor)))
-                if not math.isclose(now, origin, abs_tol=.1, rel_tol=0):
-                    raise ValueError('Piezo moved since preview; no XY move issued')
-                target = origin + delta
-                motor.check_value(target)
-                moves.extend((motor, target))
-            yield from bps.mv(*moves)
-
+            yield from reviewed_xy('sample_piezo_', x0, y0, dx, dy, 10_000, .1, 'um')
         surface['move_piezo_xy'] = move_piezo_xy
+    if {'stage_x', 'stage_y'} <= axes.keys():
+        def move_huber_xy(x0: float, y0: float, dx: float, dy: float):
+            """Move Huber X and Y to a reviewed target (mm); reject a stale origin."""
+            yield from reviewed_xy('stage_', x0, y0, dx, dy, 10, .0001, 'mm')
+        surface['move_huber_xy'] = move_huber_xy
     return surface
 
 

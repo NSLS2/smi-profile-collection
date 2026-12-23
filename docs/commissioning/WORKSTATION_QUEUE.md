@@ -39,7 +39,8 @@ For a reviewed on-axis camera move the worker exposes `move_piezo_xy(x0, y0,
 dx, dy)` when both `piezo.x` and `.y` are loaded. All values are native µm.
 One queue item checks both starting coordinates, the 10,000 µm per-axis hard
 limit on requested displacement, and both motor targets before yielding one
-grouped `bps.mv`. It does not address Z, rotations, or the Huber stack.
+grouped `bps.mv`. The corresponding `move_huber_xy(x0, y0, dx, dy)` uses
+Huber X/Y in mm and limits displacement to 10 mm per axis. Neither moves Z or rotations.
 
 ### Bookmark positioning
 

@@ -145,6 +145,22 @@ def test_reviewed_pair_moves_xy_only_and_rejects_stale_or_excessive_moves(worker
     assert (x.get(),y.get()) == (-9_998., 10_006.)
 
 
+@pytest.mark.parametrize('group', ['primary', 'gui'])
+def test_reviewed_huber_xy_uses_mm_and_only_moves_huber(worker, group):
+    _, piezo_x, _, prepare = worker
+    engine = RunEngine({})
+    def run(*args):
+        item = prepare(group, 'move_huber_xy', *args)
+        engine(item['callable'](*item['args']))
+    run(0., 0., -10., 10.)
+    for args in [(-10., 10., 0., 10.001), (-10., 10.001, 1., 1.)]:
+        with pytest.raises(ValueError):
+            run(*args)
+    for axis, expected in [('stage_x', -10.), ('stage_y', 10.)]:
+        assert prepare(group, 'mvr', axis, .1)['args'][0].get() == expected
+    assert piezo_x.get() == 3.
+
+
 def test_load_sample_resolves_shared_refined_version_at_execution():
     from smi_plans import Holder, Position, Sample, SampleStore
     def axes(names):
