@@ -1,4 +1,4 @@
-"""QueueServer plan: restore reviewed settings from a beam-position snapshot.
+"""QueueServer access to beam-position snapshots: restore, save and remove.
 
 The operator reviews the saved values on a client screen; every check is repeated here, on the
 worker, just before anything moves. The moves are those of
@@ -10,8 +10,10 @@ the managed (feedback-following) energy move is never used.
 import math
 
 from smi_beamline.plans.beam_snapshot import (
-    _restorable, _snapshot_key, _motor_registry, _signal_registry, _bimorph_registry,
-    restore_beam_position_snapshot)
+    SNAPSHOT_INDEX_KEY, _bimorph_registry, _motor_registry, _num, _restorable, _signal_registry,
+    _snapshot_key, restore_beam_position_snapshot, save_beam_position_snapshot)
+
+REMOVED_KEY = "removed_beam_position_snapshots:{}:{}"  # name, created
 
 
 def _require(condition, reason):
@@ -89,3 +91,34 @@ def restore_optics_surface(namespace, store):
         return rows
 
     return {"restore_optics": restore_optics}
+
+
+def snapshot_functions(namespace, store):
+    """Functions for ``function_execute(..., run_in_background=True)``; they move nothing."""
+    def snapshot_save(name, note=""):
+        """Save the current settings under a new name; report the ones that could not be read."""
+        name = str(name).strip()
+        if not 0 < len(name) <= 80 or not name.isprintable() or name == "index":
+            raise ValueError("Use a name of 1 to 80 printable characters")
+        if _snapshot_key(name) in store:
+            raise ValueError(f"A snapshot named {name!r} already exists")
+        saved = save_beam_position_snapshot(
+            name, note=str(note).strip() or None, namespace=namespace, store=store)
+        return {"name": name, "created": saved["created"],
+                "unreadable": [i["name"] for i in saved["items"] if _num(i["readback"]) is None]}
+
+    def snapshot_remove(name, created):
+        """Take one snapshot off the list. A copy stays in the store for staff to recover."""
+        key = _snapshot_key(name)
+        if name == "index" or key not in store:
+            raise ValueError(f"There is no snapshot named {name!r}")
+        record = dict(store[key])
+        if record.get("created") != created:
+            raise ValueError(f"Snapshot {name!r} was replaced; reload the list")
+        store[REMOVED_KEY.format(name, created)] = record
+        store[SNAPSHOT_INDEX_KEY] = {k: v for k, v in dict(store.get(SNAPSHOT_INDEX_KEY, {})).items()
+                                     if k != name}
+        del store[key]
+        return {"removed": name}
+
+    return {"snapshot_save": snapshot_save, "snapshot_remove": snapshot_remove}

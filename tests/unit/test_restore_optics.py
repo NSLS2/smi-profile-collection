@@ -6,7 +6,7 @@ from bluesky import RunEngine
 
 from smi_beamline.plans import beam_snapshot
 from smi_beamline.plans.energy_move_preprocessor import install_energy_move_preprocessor
-from smi_beamline.plans.restore_optics import restore_optics_surface
+from smi_beamline.plans.restore_optics import restore_optics_surface, snapshot_functions
 from test_beam_snapshot import _namespace
 
 
@@ -109,3 +109,32 @@ def test_energy_uses_real_axes_not_the_feedback_following_move(rig):
     moved = [m.obj for m in messages if m.command == "set"]
     assert energy not in moved and energy.bragg in moved and energy.ivugap in moved
     assert energy.pitch_feedback_disabled.get() == "1" and energy.bragg.user_setpoint.get() == 11.0
+
+
+def test_save_reports_unreadable_settings_and_never_replaces(rig):
+    class Offline:
+        def get(self):
+            raise TimeoutError
+    rig.ns["wbs"].h.user_readback = Offline()
+    save = snapshot_functions(rig.ns, rig.store)["snapshot_save"]
+    result = save("  new focus ", " 16.1 keV ")
+    assert result["name"] == "new focus" and result["unreadable"] == ["wbs.h"]
+    index = rig.store[beam_snapshot.SNAPSHOT_INDEX_KEY]
+    assert index["new focus"]["note"] == "16.1 keV" and index["new focus"]["created"] == result["created"]
+    before = dict(rig.store)
+    for name in ("new focus", "good", "", "index", "a\nb", "x" * 81):
+        with pytest.raises(ValueError):
+            save(name)
+    assert rig.store == before
+
+
+def test_remove_needs_the_reviewed_snapshot_and_keeps_a_copy(rig):
+    remove = snapshot_functions(rig.ns, rig.store)["snapshot_remove"]
+    for name, created in (("good", "earlier"), ("nope", "x"), ("index", "x")):
+        with pytest.raises(ValueError):
+            remove(name, created)
+    record = rig.store["beam_position_snapshots:good"]
+    remove("good", rig.saved["created"])
+    assert "good" not in rig.store[beam_snapshot.SNAPSHOT_INDEX_KEY]
+    assert "beam_position_snapshots:good" not in rig.store
+    assert rig.store["removed_beam_position_snapshots:good:" + rig.saved["created"]] == record

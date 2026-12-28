@@ -172,6 +172,8 @@ user_groups:
       - "chamber_cancel_pump"
       - "chamber_status"
       - "chamber_clear"                  # allow experiments after a failed or cancelled pump
+      - "snapshot_save"                  # beam alignment snapshots; neither moves anything
+      - "snapshot_remove"
     forbidden_functions:
       - ":^_"
 
