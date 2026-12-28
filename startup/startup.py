@@ -297,6 +297,8 @@ if IS_QS_WORKER:
     globals().update(_workstation_surface(_devices_ns))
     from smi_beamline.plans.workstation import sample_loading_surface as _sample_loading_surface
     globals().update(_sample_loading_surface(_devices_ns, samplestore))
+    from smi_beamline.plans.restore_optics import restore_optics_surface as _restore_optics_surface
+    globals().update(_restore_optics_surface(_devices_ns, mdsave))
 
 # --- Default scan-naming preprocessor (recorded-field filename templating). ---
 # Append the modern replacement for get_scan_md() to RE.preprocessors so EVERY plan run through
@@ -334,6 +336,15 @@ try:
     _install_re_busy(_seam.get_re())
 except Exception as _exc:  # noqa: BLE001 -- never let the busy signal block the session
     print(f"\u2717 RE-busy signal preprocessor NOT installed: "
+          f"{type(_exc).__name__}: {_exc}")
+
+# --- Chamber gate: no Pilatus plans while the WAXS chamber is pumping, venting or not ready. ---
+try:
+    from smi_beamline.plans.chamber import install_experiment_gate as _install_chamber_gate
+
+    _install_chamber_gate(_seam.get_re(), chamber_control, [pil2M, pil900KW])
+except Exception as _exc:  # noqa: BLE001 -- never let the gate setup block the session
+    print(f"\u2717 chamber experiment gate NOT installed: "
           f"{type(_exc).__name__}: {_exc}")
 
 # --- Managed energy-move preprocessor (feedback-managed large energy moves). ---

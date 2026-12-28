@@ -260,8 +260,10 @@ CARDS = [
     Card("command:waxs-vacuum", "Vent or pump WAXS", "Run the existing WAXS chamber plans from the console.",
          kind="command", aliases=("vent", "pump", "vent_waxs", "pump_waxs"), keywords=("vacuum", "chamber"),
          sections=(("Terminal syntax", "%vent   RE(vent_waxs())\n%pump   RE(pump_waxs())"),
-             ("Meaning", "Venting runs the chamber vent routine. Pumping runs the chamber autopumping "
-              "routine, waits, then starts the WAXS detector. These operations take several minutes."),
+             ("Meaning", "Venting starts the automatic bleed and waits for atmosphere. Pumping needs a "
+              "vented chamber; it waits for vacuum, then starts the WAXS detector. Both hold this "
+              "session for several minutes. Stopping a pump valves off and stops the turbo; a vent "
+              "continues. Finch runs them without holding the queue."),
              ("Execution context", "Standalone magics taking no arguments and using this session's idle RE.")),
          links=(link("pil900KW", "WAXS detector"), link("runengine", "RunEngine and run control")),
          source="src/smi_beamline/motor_magics.py; instances/pilatus.py"),

@@ -23,6 +23,7 @@ import time
 
 from smi_beamline.devices import _context
 from smi_beamline.plans.re_status import no_re_busy_lock
+from smi_beamline.plans.chamber import ChamberControl
 
 def det_exposure_time(exp_t: float, meas_t: float = 1, period_delay: float = 0.001):
     """
@@ -261,6 +262,7 @@ def restartWAXS():
                     ssh_shell.close()
             finally:
                 client.close()
+    return completed
 
 
 
@@ -288,21 +290,51 @@ def set_energy(en_ev, thresh_ev=None, gain=1):
 # def check_condition():
 #     #TODO: check if the pressure in the chamber is low enough or if the 900KW power is enabled
 
-def pump_waxs(turnon_waxs=True):
-    # Opt out of the RE-busy GUI lock: pumping holds the RE for ~10-15 min but never moves the
-    # alignment motors, so let the operator keep aligning via the GUI while it runs.
-    yield from no_re_busy_lock()
-    print(f'starting chamber pumping - this can take ~10-15 minutes')
-    # perform the autopumping routine
-    yield from chamber_pressure.pump_and_wait(verbose=False)
+def _start_waxs_now():
+    """Blocking :func:`startWAXS` for the background pump; return True once camserver is ready."""
+    plan = restartWAXS()
+    try:
+        while True:
+            time.sleep(next(plan).args[0])  # restartWAXS only yields sleeps
+    except StopIteration as stop:
+        if not stop.value:
+            return False
+    det_exposure_time_sync(0.5, 0.5)
+    pil900KW.cam.threshold_apply.put(1)
+    return True
 
-    if turnon_waxs:
-        print('starting the WAXS detector - this can take a couple minutes')
-        yield from startWAXS()
+
+chamber_control = ChamberControl(chamber_pressure, start_detector=_start_waxs_now)
+
+# QueueServer functions. Call pump and vent with run_in_background=True, so that sample moves and
+# camera snapshots keep running; the experiment gate (startup.py) holds back Pilatus plans.
+def chamber_pump(start_waxs=True):
+    return chamber_control.pump(start_waxs=start_waxs)
+
+
+def chamber_vent():
+    return chamber_control.vent()
+
+
+def chamber_cancel_pump():
+    return chamber_control.cancel_pump()
+
+
+def chamber_status():
+    return chamber_control.status()
+
+
+def chamber_clear():
+    return chamber_control.clear()
+
+
+def pump_waxs(turnon_waxs=True):
+    """Console plan: pump and wait. Holds the RunEngine; aborting it cancels the pump."""
+    yield from no_re_busy_lock()
+    yield from chamber_control.as_plan(chamber_control.pump, start_waxs=turnon_waxs)
+
 
 def vent_waxs():
-    # Opt out of the RE-busy GUI lock (see pump_waxs): venting holds the RE for several minutes but
-    # does not drive the alignment motors, so the GUI should stay free.
+    """Console plan: vent and wait for atmosphere. Holds the RunEngine."""
     yield from no_re_busy_lock()
-    print(f'starting chamber venting - this can take 5-10 minutes')
-    yield from chamber_pressure.vent()
+    yield from chamber_control.as_plan(chamber_control.vent)

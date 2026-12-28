@@ -60,6 +60,7 @@ user_groups:
       - "shclose"                        # shutter.py: close the photon shutter
       - "feedback_on"                    # DCM pitch and roll only; no shutter action
       - "feedback_off"
+      - "restore_optics"                 # staff: reviewed snapshot settings; closes the shutter, feedback off
       - "purge_cryo"                     # utils.py: cryo-cooler purge sequence
       - ":^save_bimorph$"                # mirrors.py bimorph state plans
       - ":^stage_bimorph$"
@@ -166,13 +167,18 @@ user_groups:
       - "hardware_check"                 # read-only device connectivity smoke-test
       - "list_bimorph_states"
       - "delete_bimorph_state"
+      - "chamber_pump"                   # call pump and vent with run_in_background=True
+      - "chamber_vent"
+      - "chamber_cancel_pump"
+      - "chamber_status"
+      - "chamber_clear"                  # allow experiments after a failed or cancelled pump
     forbidden_functions:
       - ":^_"
 
   # ------------------------------------------------------------------------------------------
   # gui: restricted surface for the alignment GUI / generic queue clients.
   #   Data-only smi-plans wrappers, selected scans and single-target workstation moves.
-  #   No bare control functions.
+  #   The only functions are the guarded chamber pump/vent ones.
   # ------------------------------------------------------------------------------------------
   gui:
     allowed_plans:
@@ -198,6 +204,9 @@ user_groups:
     forbidden_devices:
       - ":^_"
     allowed_functions:
-      - null                             # no functions needed; root's forbid-list still applies
+      - "chamber_pump"
+      - "chamber_vent"
+      - "chamber_cancel_pump"
+      - "chamber_status"
     forbidden_functions:
-      - ":.*"                            # gui clients call no queueserver functions
+      - ":^_"

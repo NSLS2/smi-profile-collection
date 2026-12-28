@@ -5,12 +5,13 @@ out-of-process GUI (the sample-alignment / visual-positioning UI) and the
 queueserver can coordinate with the RunEngine **without** sharing a Python process,
 env vars, or files.
 
-There are two flags, both in the same Redis store, with **deliberately opposite
+There are three flags, all in the same Redis store, with **deliberately opposite
 lifetimes**:
 
 | Flag | Key | Lifetime | Written by | Read by | Purpose |
 |------|-----|----------|-----------|---------|---------|
 | **RE busy** | `swaxsstatus:re_busy` | ephemeral (TTL, auto-expires) | the RunEngine, while a plan runs | the **GUI** | lock the GUI out of motor moves while a plan is running |
+| **chamber** | `swaxsstatus:chamber` | TTL while pumping or venting, then kept | the chamber functions | the **GUI** and the experiment gate | show pump/vent progress; hold back experiments |
 | **beam down** | `swaxsstatus:beam_down` | persistent (no TTL) | an operator / the `start-beamdown` task | the profile at startup | start the suspenders BUILT-but-DISABLED (beam is down) |
 
 The GUI's main interest is **`re_busy`** (poll it to gate motion). `beam_down` is
@@ -238,3 +239,31 @@ pixi run beam-down     # set the persistent beam_down flag
 pixi run beam-up       # clear it
 pixi run beam-status   # print beam_down + re_busy
 ```
+
+
+## `chamber` — WAXS chamber pump and vent
+
+Implemented in [`chamber.py`](../src/smi_beamline/plans/chamber.py). Start these QueueServer
+**functions** with `function_execute(..., run_in_background=True)`, so the queue stays free for
+sample moves and camera snapshots:
+
+| Function | Action |
+|----------|--------|
+| `chamber_pump(start_waxs=True)` | Refuses unless vented (500 torr) and no Pilatus plan is running. Pumps to 0.007 torr, opens GV-7 and GV-6, starts the WAXS detector |
+| `chamber_vent()` | Starts the automatic bleed; returns at 700 torr |
+| `chamber_cancel_pump()` | Closes the turbo valve and stops the turbo. Does not vent. Refused once the chamber is pumped |
+| `chamber_status()` | Returns the value described below |
+| `chamber_clear()` | `primary` group only: allow experiments after a failed or cancelled sequence |
+
+| field | meaning |
+|-------|---------|
+| `state` | `pumping`, `venting`, `pumped`, `vented`, `cancelled`, `failed`, `cleared` |
+| `step`, `elapsed_s`, `limit_s` | progress |
+| `pressure_text`, `pressure_torr` | show the text (`0.0034 torr`, `< 0.001 torr`, `unreadable`); the number is `null` if unreadable |
+| `overdue`, `error` | past 20 min, or failed. An overdue sequence is still watched and can finish |
+| `warning` | the WAXS detector did not start. Show it prominently |
+| `can_cancel` | whether `chamber_cancel_pump` would be accepted |
+
+Plans that stage or trigger a Pilatus detector fail with a clear message while `state` is
+`pumping`, `venting`, `cancelled` or `failed`. A failed plan stops the queue, so the GUI should also
+disable adding or starting such plans. If the key is absent, nothing is blocked.
