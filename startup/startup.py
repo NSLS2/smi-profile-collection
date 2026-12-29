@@ -301,6 +301,8 @@ if IS_QS_WORKER:
         restore_optics_surface as _restore_optics_surface, snapshot_functions as _snapshot_functions)
     globals().update(_restore_optics_surface(_devices_ns, mdsave))
     globals().update(_snapshot_functions(_devices_ns, mdsave))
+    from smi_beamline.plans.user_controls import user_controls_surface as _user_controls_surface
+    globals().update(_user_controls_surface(_devices_ns, RE))
 
 # --- Default scan-naming preprocessor (recorded-field filename templating). ---
 # Append the modern replacement for get_scan_md() to RE.preprocessors so EVERY plan run through

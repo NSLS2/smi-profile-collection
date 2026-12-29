@@ -144,7 +144,7 @@ NO_RE_BUSY_MARKER = "_smi_no_re_busy"
 #: maintenance plans that hold the RE but never drive the alignment motors, so the GUI should stay
 #: free to align while they run.  These already also yield :func:`no_re_busy_lock` themselves; the
 #: name list is a belt-and-braces zero-touch fallback (and documents intent in one place).
-DEFAULT_SKIP_PLANS = frozenset({"pump_waxs", "vent_waxs"})
+DEFAULT_SKIP_PLANS = frozenset({"pump_waxs", "vent_waxs", "start_pump", "start_vent"})
 
 
 def no_re_busy_lock():

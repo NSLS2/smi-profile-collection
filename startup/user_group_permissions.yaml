@@ -52,6 +52,8 @@ user_groups:
       - "load_sample"                    # resolve a shared bookmark, move piezo XYZ only
       - "move_piezo_xy"                  # reviewed on-axis camera preview, X/Y only
       - "move_huber_xy"
+      - "move_piezo_xz"                  # reviewed top-down camera preview, X/Z only
+      - "move_huber_xz"
       - "mvr"                            # workstation: one sample stage or piezo axis
       - "move_energy"                    # energy.py: move the DCM/IVU to a target energy
       - "det_exposure_time"              # pilatus.py: set detector exposure (message-pure generator)
@@ -68,6 +70,11 @@ user_groups:
       - ":^load_bimorph$"
       - ":^pump_waxs$"                   # pilatus.py WAXS vacuum plans
       - ":^vent_waxs$"
+      - "start_pump"                     # start and return; queue_stop must follow
+      - "start_vent"
+      - "linkam_set"                     # user_controls.py: setpoint, ramp rate, heat on
+      - "linkam_off"
+      - "camera_snapshot"                # user_controls.py: one picture from each sample camera
       - ":^startWAXS$"
       - ":^restartWAXS$"
       # standard bluesky scans (from nslsii.configure_base import_star of bluesky.plans) ---------
@@ -174,13 +181,15 @@ user_groups:
       - "chamber_clear"                  # allow experiments after a failed or cancelled pump
       - "snapshot_save"                  # beam alignment snapshots; neither moves anything
       - "snapshot_remove"
+      - "shutter_close_now"              # call both with run_in_background=True
+      - "shutter_open_now"
     forbidden_functions:
       - ":^_"
 
   # ------------------------------------------------------------------------------------------
   # gui: restricted surface for the alignment GUI / generic queue clients.
   #   Data-only smi-plans wrappers, selected scans and single-target workstation moves.
-  #   The only functions are the guarded chamber pump/vent ones.
+  #   Functions: guarded chamber pump/vent, the photon shutter and the project name.
   # ------------------------------------------------------------------------------------------
   gui:
     allowed_plans:
@@ -188,6 +197,15 @@ user_groups:
       - "feedback_off"
       - "move_piezo_xy"
       - "move_huber_xy"
+      - "move_piezo_xz"
+      - "move_huber_xz"
+      - "shopen"                         # both also switch the DCM feedback
+      - "shclose"
+      - "start_pump"
+      - "start_vent"
+      - "linkam_set"
+      - "linkam_off"
+      - "camera_snapshot"
       - "load_sample"
       - "mv"
       - "mvr"
@@ -210,5 +228,8 @@ user_groups:
       - "chamber_vent"
       - "chamber_cancel_pump"
       - "chamber_status"
+      - "shutter_close_now"
+      - "shutter_open_now"
+      - "project_set"                    # project name only; the proposal stays with staff
     forbidden_functions:
       - ":^_"

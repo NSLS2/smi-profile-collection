@@ -317,3 +317,18 @@ def test_stopping_the_console_plan_does_not_interrupt_a_vent(rig):
     assert rig.status()["state"] == "venting"
     rig.chamber.maxs.sim_put("7.5E+02")
     until(lambda: rig.status()["state"] == "vented")
+
+
+def test_queued_pump_returns_at_once_and_leaves_the_engine_free(rig):
+    engine = RunEngine({})
+    engine(rig.start_plan(rig.pump))
+    assert engine.state == "idle" and rig.status()["state"] == "pumping"
+    engine(bps.mv(motor, 1))
+    rig.chamber.maxs.sim_put("1.0E-03")
+    until(lambda: rig.status()["state"] == "pumped")
+
+
+def test_queued_pump_reports_a_refusal(rig):
+    rig.chamber.maxs.sim_put("1.0E-03")
+    with pytest.raises(ChamberError, match="Vent the chamber"):
+        RunEngine({})(rig.start_plan(rig.pump))

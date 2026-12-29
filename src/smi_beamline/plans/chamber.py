@@ -287,6 +287,28 @@ class ChamberControl:
             self._doc = dict(state="cleared", step="cleared by staff", error=None)
             self._publish()
 
+    def start_plan(self, function, **kwargs):
+        """Start a sequence from a queued plan and return once it is under way, or was refused.
+
+        The RunEngine is then free, so sample moves work while the chamber pumps or vents. Later
+        problems are published like those of a background function.
+        """
+        outcome, before = {}, self._doc
+
+        def target():
+            try:
+                function(**kwargs)
+            except BaseException as exc:
+                outcome["error"] = exc
+
+        thread = threading.Thread(target=target, name="chamber-sequence", daemon=True)
+        thread.start()
+        while thread.is_alive() and self._doc is before:
+            yield from bps.sleep(min(0.2, self.poll))
+        if self._doc is before:
+            thread.join()
+            raise outcome.get("error") or ChamberError("The chamber sequence did not start")
+
     def as_plan(self, function, **kwargs):
         """Run a sequence from a plan, for the console. Aborting the plan cancels a pump."""
         outcome = {}

@@ -57,3 +57,30 @@ caller must verify the actual mount; a stored ID is not physical confirmation.
 The plan does not exchange holders, change the active pointer or configure run
 metadata. Existing `smi_plans` measurement plans that already hold a `Sample`
 continue to use `goto_sample` directly; there is no second positioning algorithm.
+
+### User controls
+
+Defined in `plans/user_controls.py` and `instances/pilatus.py`; both `primary` and `gui` may use them.
+
+| Name | Kind | Effect |
+| --- | --- | --- |
+| `shopen`, `shclose` | plan | Photon shutter with the DCM feedback; waits its turn in the queue |
+| `shutter_close_now` | function, background | Feedback off, then close, also during a scan. Fails if closing is not confirmed |
+| `shutter_open_now` | function, background | Open, then feedback on. Only with the RunEngine idle or paused |
+| `start_pump`, `start_vent` | plan | Start the chamber sequence and return, so sample moves keep working |
+| `linkam_set(temperature, rate)`, `linkam_off` | plan | Set C and C/min and heat, without waiting; or stop |
+| `camera_snapshot(label, md)` | plan | One run with a picture from each sample camera |
+| `move_piezo_xz`, `move_huber_xz` | plan | As the XY moves below, for the top-down camera |
+| `mv` with `oav2_acquire_time` | plan | Top-down camera exposure, 0.0001-2 s |
+| `project_set` | function | Project name for later runs |
+
+Queue `start_pump` or `start_vent` together with the instruction that stops the queue after it:
+
+```json
+[{"item_type": "plan", "name": "start_vent"}, {"item_type": "instruction", "name": "queue_stop"}]
+```
+
+QueueServer does not know that a sequence started this way is still running. Do not close the worker
+environment before `chamber_status` reports `pumped` or `vented`: closing it ends the sequence.
+
+`mv` refuses an energy on the other side of 4 keV. `move_energy` (`primary` only) does not.

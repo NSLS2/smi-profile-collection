@@ -328,6 +328,18 @@ def chamber_clear():
     return chamber_control.clear()
 
 
+def start_pump(start_waxs: bool = True):
+    """Queue plan: start pumping and return. Follow it with the queue instruction ``queue_stop``."""
+    yield from no_re_busy_lock()
+    yield from chamber_control.start_plan(chamber_control.pump, start_waxs=start_waxs)
+
+
+def start_vent():
+    """Queue plan: start venting and return. Follow it with the queue instruction ``queue_stop``."""
+    yield from no_re_busy_lock()
+    yield from chamber_control.start_plan(chamber_control.vent)
+
+
 def pump_waxs(turnon_waxs=True):
     """Console plan: pump and wait. Holds the RunEngine; aborting it cancels the pump."""
     yield from no_re_busy_lock()

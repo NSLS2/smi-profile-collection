@@ -6,6 +6,10 @@ from bluesky import plan_stubs as bps
 from bluesky_queueserver import parameter_annotation_decorator
 
 
+# Below and above this energy (eV) the beamline needs different mirror settings.
+MIRROR_CHANGE_EV = 4000
+
+
 def _target(*aliases):
     # Let QueueServer validate the device against its allowed list and translate
     # the wire name to the worker's existing object before calling the plan.
@@ -43,6 +47,10 @@ def workstation_surface(namespace):
     if namespace.get('OAV') is not None:
         exposure = namespace['OAV'].cam.acquire_time
         absolute['oav_acquire_time'] = exposure
+    exposures = [exposure]
+    if namespace.get('OAV2') is not None:
+        exposures.append(namespace['OAV2'].cam.acquire_time)
+        absolute['oav2_acquire_time'] = exposures[-1]
 
     if absolute:
         @_target(*absolute)
@@ -50,13 +58,20 @@ def workstation_surface(namespace):
             """Set exposure (s), a sample axis, WAXS angle (deg), energy (eV), or attenuation (1/T).
 
             For WAXS, ``waxs`` coordinates the arc and beamstop X; ``waxs_arc`` moves only the arc.
+            Energy stays on its side of 4 keV; ``move_energy`` (staff) has no such check.
             """
             if not any(device is target for target in absolute.values()) or not math.isfinite(value):
                 raise ValueError('Expected an approved absolute target and finite value')
-            if device is exposure and not .0001 <= value <= 2:
-                raise ValueError('Expected on-axis camera exposure in [0.0001, 2] seconds')
+            if any(device is e for e in exposures if e is not None) and not .0001 <= value <= 2:
+                raise ValueError('Expected camera exposure in [0.0001, 2] seconds')
             if device is attenuation and value < 1:
                 raise ValueError('Expected attenuation factor >= 1 (1/transmission)')
+            if device is absolute.get('energy'):
+                now = float((yield from bps.rd(getattr(device, 'energy', device))))
+                if (not math.isfinite(now) or value == MIRROR_CHANGE_EV
+                        or (value > MIRROR_CHANGE_EV) != (now > MIRROR_CHANGE_EV)):
+                    raise ValueError(f'Moving from {now:.0f} to {value:.0f} eV crosses 4 keV, which needs '
+                                     'mirror changes. Ask beamline staff')
             yield from bps.mv(device, value)
 
         surface.update(absolute, mv=mv)
@@ -71,15 +86,16 @@ def workstation_surface(namespace):
             yield from bps.mvr(device, delta)
 
         surface['mvr'] = mvr
-    def reviewed_xy(prefix, x0, y0, dx, dy, limit, tolerance, units):
+    def reviewed(prefix, second, x0, y0, dx, dy, limit, tolerance, units):
+        plane = 'X' + second.upper()
         if not all(map(math.isfinite, (x0, y0, dx, dy))) or max(abs(dx), abs(dy)) > limit:
-            raise ValueError(f'XY move limited to {limit:,} {units} per axis')
+            raise ValueError(f'{plane} move limited to {limit:,} {units} per axis')
         moves = []
-        for axis, origin, delta in (('x', x0, dx), ('y', y0, dy)):
+        for axis, origin, delta in (('x', x0, dx), (second, y0, dy)):
             motor = axes[prefix + axis]
             now = float((yield from bps.rd(motor)))
             if not math.isclose(now, origin, abs_tol=tolerance, rel_tol=0):
-                raise ValueError('Stage moved since preview; no XY move issued')
+                raise ValueError(f'Stage moved since preview; no {plane} move issued')
             target = origin + delta
             motor.check_value(target)
             moves.extend((motor, target))
@@ -88,13 +104,23 @@ def workstation_surface(namespace):
     if {'sample_piezo_x', 'sample_piezo_y'} <= axes.keys():
         def move_piezo_xy(x0: float, y0: float, dx: float, dy: float):
             """Move piezo X and Y to a reviewed target (um); reject a stale origin."""
-            yield from reviewed_xy('sample_piezo_', x0, y0, dx, dy, 10_000, .1, 'um')
+            yield from reviewed('sample_piezo_', 'y', x0, y0, dx, dy, 10_000, .1, 'um')
         surface['move_piezo_xy'] = move_piezo_xy
     if {'stage_x', 'stage_y'} <= axes.keys():
         def move_huber_xy(x0: float, y0: float, dx: float, dy: float):
             """Move Huber X and Y to a reviewed target (mm); reject a stale origin."""
-            yield from reviewed_xy('stage_', x0, y0, dx, dy, 10, .0001, 'mm')
+            yield from reviewed('stage_', 'y', x0, y0, dx, dy, 10, .0001, 'mm')
         surface['move_huber_xy'] = move_huber_xy
+    if {'sample_piezo_x', 'sample_piezo_z'} <= axes.keys():
+        def move_piezo_xz(x0: float, z0: float, dx: float, dz: float):
+            """Move piezo X and Z to a target reviewed on the top-down camera (um)."""
+            yield from reviewed('sample_piezo_', 'z', x0, z0, dx, dz, 10_000, .1, 'um')
+        surface['move_piezo_xz'] = move_piezo_xz
+    if {'stage_x', 'stage_z'} <= axes.keys():
+        def move_huber_xz(x0: float, z0: float, dx: float, dz: float):
+            """Move Huber X and Z to a target reviewed on the top-down camera (mm)."""
+            yield from reviewed('stage_', 'z', x0, z0, dx, dz, 10, .0001, 'mm')
+        surface['move_huber_xz'] = move_huber_xz
     return surface
 
 
