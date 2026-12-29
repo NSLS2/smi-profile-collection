@@ -153,7 +153,7 @@ def test_reviewed_huber_xy_uses_mm_and_only_moves_huber(worker, group):
         item = prepare(group, 'move_huber_xy', *args)
         engine(item['callable'](*item['args']))
     run(0., 0., -10., 10.)
-    for args in [(-10., 10., 0., 10.001), (-10., 10.001, 1., 1.)]:
+    for args in [(-10., 10., 0., 10.001), (-10., 10.01, 1., 1.)]:
         with pytest.raises(ValueError):
             run(*args)
     for axis, expected in [('stage_x', -10.), ('stage_y', 10.)]:

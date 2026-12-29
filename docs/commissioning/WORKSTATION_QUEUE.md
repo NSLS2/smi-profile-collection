@@ -40,7 +40,9 @@ dx, dy)` when both `piezo.x` and `.y` are loaded. All values are native µm.
 One queue item checks both starting coordinates, the 10,000 µm per-axis hard
 limit on requested displacement, and both motor targets before yielding one
 grouped `bps.mv`. The corresponding `move_huber_xy(x0, y0, dx, dy)` uses
-Huber X/Y in mm and limits displacement to 10 mm per axis. Neither moves Z or rotations.
+Huber X/Y in mm and limits displacement to 10 mm per axis. Its starting
+coordinates are the real motor readbacks (2 µm allowed for jitter), and the lab axes move by the
+displacement, so it also works on a tilted stage. Neither moves Z or rotations.
 
 ### Bookmark positioning
 

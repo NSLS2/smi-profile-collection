@@ -94,9 +94,13 @@ def workstation_surface(namespace):
         for axis, origin, delta in (('x', x0, dx), (second, y0, dy)):
             motor = axes[prefix + axis]
             now = float((yield from bps.rd(motor)))
-            if not math.isclose(now, origin, abs_tol=tolerance, rel_tol=0):
+            # Clients preview from the motor record. A lab-frame axis differs from it whenever the
+            # stage is tilted, so compare the real motor and move the lab axis by the displacement.
+            real = getattr(getattr(motor, 'parent', None), axis + '_real', None)
+            seen = now if real is None else float((yield from bps.rd(real)))
+            if not math.isclose(seen, origin, abs_tol=tolerance, rel_tol=0):
                 raise ValueError(f'Stage moved since preview; no {plane} move issued')
-            target = origin + delta
+            target = now + delta
             motor.check_value(target)
             moves.extend((motor, target))
         yield from bps.mv(*moves)
@@ -109,7 +113,7 @@ def workstation_surface(namespace):
     if {'stage_x', 'stage_y'} <= axes.keys():
         def move_huber_xy(x0: float, y0: float, dx: float, dy: float):
             """Move Huber X and Y to a reviewed target (mm); reject a stale origin."""
-            yield from reviewed('stage_', 'y', x0, y0, dx, dy, 10, .0001, 'mm')
+            yield from reviewed('stage_', 'y', x0, y0, dx, dy, 10, .002, 'mm')
         surface['move_huber_xy'] = move_huber_xy
     if {'sample_piezo_x', 'sample_piezo_z'} <= axes.keys():
         def move_piezo_xz(x0: float, z0: float, dx: float, dz: float):
@@ -119,7 +123,7 @@ def workstation_surface(namespace):
     if {'stage_x', 'stage_z'} <= axes.keys():
         def move_huber_xz(x0: float, z0: float, dx: float, dz: float):
             """Move Huber X and Z to a target reviewed on the top-down camera (mm)."""
-            yield from reviewed('stage_', 'z', x0, z0, dx, dz, 10, .0001, 'mm')
+            yield from reviewed('stage_', 'z', x0, z0, dx, dz, 10, .002, 'mm')
         surface['move_huber_xz'] = move_huber_xz
     return surface
 
