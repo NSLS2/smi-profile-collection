@@ -187,6 +187,7 @@ user_groups:
       - "direct_beam_open"               # staff: hold the fast shutter open, at most 30 min
       - "direct_beam_renew"
       - "direct_beam_close"
+      - "direct_beam_clear"              # staff: the readback is dead and somebody has looked
     forbidden_functions:
       - ":^_"
 
@@ -238,6 +239,7 @@ user_groups:
       - "direct_beam_open"               # staff: hold the fast shutter open, at most 30 min
       - "direct_beam_renew"
       - "direct_beam_close"
+      - "direct_beam_clear"              # staff: the readback is dead and somebody has looked
       - "project_set"                    # project name only; the proposal stays with staff
     forbidden_functions:
       - ":^_"

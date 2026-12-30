@@ -49,7 +49,7 @@ def rig():
     log = []
     now = SimpleNamespace(t=1000.0)
     store, shutter, engine = Redis(), Shutter(log), SimpleNamespace(state='idle')
-    control = db.DirectBeam(store, shutter, engine, clock=lambda: now.t, wait=.05)
+    control = db.DirectBeam(store, shutter, engine, clock=lambda: now.t, ticks=lambda: now.t, wait=.05)
     return SimpleNamespace(control=control, store=store, shutter=shutter, engine=engine, now=now, log=log)
 
 
@@ -88,6 +88,8 @@ def test_closes_when_the_time_is_up_unless_renewed(rig):
         rig.control.check()
     assert rig.shutter.state == 'NOT OPEN'
     rig.store.down = False
+    rig.control.check()  # the old record is still there; the closed shutter ends it
+    rig.now.t += 11
     rig.control.check()
     assert mode(rig)['active'] is False
     with pytest.raises(RuntimeError):
@@ -113,7 +115,10 @@ def test_a_shutter_that_does_not_open_ends_the_mode(rig):
 
 
 def test_closing_elsewhere_ends_the_mode_and_phoebus_is_honoured(rig):
-    rig.store.set(db.KEY, json.dumps(dict(active=True, since=1000, until=2800, by='phoebus', problem='')))
+    rig.control.check()
+    # Phoebus on a computer whose clock is an hour behind.
+    rig.store.set(db.KEY, json.dumps(dict(active=True, since=-2600, until=-800, by='phoebus', problem='')))
+    rig.control.check()
     rig.now.t += 5
     rig.control.check()  # Phoebus records first and opens then
     assert rig.control.active
@@ -155,3 +160,75 @@ def test_load_sample_is_refused_and_the_functions_are_exposed(rig, monkeypatch):
         RE(db.refuse_sample_move())
     finally:
         db.current.stop.set()
+
+
+def test_a_lost_or_hanging_redis_does_not_keep_the_shutter_open(rig):
+    rig.control.open(True)
+    del rig.store.data[db.KEY]
+    assert rig.control.active
+    rig.control.check()
+    assert mode(rig)['active']  # written back
+    rig.store.down = True
+    rig.now.t += 1801
+    with pytest.raises(ConnectionError):
+        rig.control.check()
+    assert rig.shutter.state == 'NOT OPEN'
+
+
+def test_another_clock_gives_no_longer_and_a_restart_no_new_time(rig):
+    rig.control.check()
+    rig.shutter.state = 'OPEN'
+    rig.store.set(db.KEY, json.dumps(dict(active=True, since=9000, until=99000, by='phoebus', problem='')))
+    rig.control.check()
+    rig.now.t += 1799
+    rig.control.check()
+    assert rig.shutter.state == 'OPEN'
+    rig.now.t += 1
+    rig.control.check()
+    assert rig.shutter.state == 'NOT OPEN'
+    rig.shutter.state = 'OPEN'
+    rig.store.set(db.KEY, json.dumps(dict(active=True, since=0, until=rig.now.t + 60, by='finch', problem='')))
+    after = db.DirectBeam(rig.store, rig.shutter, rig.engine, clock=lambda: rig.now.t, ticks=lambda: rig.now.t, wait=.05)
+    after.check()
+    rig.now.t += 60
+    after.check()
+    assert rig.shutter.state == 'NOT OPEN'
+
+
+def test_a_dead_readback_can_be_cleared_by_someone_who_looked(rig):
+    rig.control.open(True)
+    rig.shutter.go = lambda state: rig.log.append(state)
+    rig.shutter.state = 'UNKNOWN(3.0)'
+    with pytest.raises(RuntimeError):
+        rig.control.close()
+    with pytest.raises(RuntimeError, match='Look'):
+        rig.control.clear()
+    rig.control.clear(True)
+    assert mode(rig)['active'] is False
+    rig.shutter.state = 'OPEN'
+    with pytest.raises(RuntimeError, match='reads open'):
+        rig.control.clear(True)
+
+
+@pytest.mark.parametrize('volts, state', [(0, 'OPEN'), (.02, 'OPEN'), (7.002, 'NOT OPEN'), (6.95, 'NOT OPEN'), (3., 'UNKNOWN(3.0)')])
+def test_the_readback_is_analogue(volts, state):
+    from smi_beamline.devices.shutter import SMIFastShutter
+
+    fake = SimpleNamespace(status_pv=None, status_values=SMIFastShutter.status_values)
+    assert SMIFastShutter.read_state(fake, read_signal=lambda _: volts) == state
+
+
+def test_the_gate_sees_a_camera_started_without_a_trigger(rig):
+    from bluesky import plan_stubs as bps
+    from ophyd import Component, Device, Signal
+
+    class Camera(Device):
+        acquire = Component(Signal, value=0)
+        gain = Component(Signal, value=0)
+    saxs, RE = Camera(name='pil2M'), RunEngine({})
+    db.install_gate(RE, rig.control, [saxs])
+    rig.control.open(True)
+    RE(bps.mv(saxs.gain, 2))
+    with pytest.raises(RuntimeError, match='held open'):
+        RE(bps.mv(saxs.acquire, 1))
+    assert saxs.acquire.get() == 0

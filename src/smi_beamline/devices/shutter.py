@@ -164,8 +164,10 @@ class SMIFastShutter(Device):
     status_timeout = 5.0
 
     def read_state(self, *, read_signal=_read_signal):
-        """Read the live controller state, not the cached software status."""
-        return numeric_state(read_signal(self.status_pv), self.status_values)
+        """Read the live controller state, not the cached software status. The output is analogue: 0.1 V either way counts."""
+        value = read_signal(self.status_pv)
+        near = next((v for v in self.status_values if isinstance(value, (int, float)) and abs(value - v) < .1), value)
+        return numeric_state(near, self.status_values)
 
     def check_status(self):
         state = self.read_state(read_signal=lambda signal: signal.get(

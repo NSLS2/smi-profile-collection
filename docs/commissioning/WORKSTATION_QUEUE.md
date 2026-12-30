@@ -78,6 +78,7 @@ Defined in `plans/user_controls.py` and `instances/pilatus.py`; both `primary` a
 | `move_slit(device, value)` | plan, `primary` only | Staff: one slit axis, such as `wbs.h`, from the Alignment page |
 | `direct_beam_open(confirmed, by)` | function, background | Staff: hold the **fast** shutter open. Needs `confirmed=True` (YAG in, or beamline safe) and an idle RunEngine |
 | `direct_beam_renew`, `direct_beam_close` | function, background | 30 more minutes; close and end the mode, at any time |
+| `direct_beam_clear(seen_closed)` | function, background | End the mode after looking at the shutter, when its readback is dead |
 | `start_pump`, `start_vent` | plan | Start the chamber sequence and return, so sample moves keep working |
 | `linkam_set(temperature, rate)`, `linkam_off` | plan | Set C and C/min and heat, without waiting; or stop |
 | `camera_snapshot(label, md)` | plan | One run with a picture from each sample camera |

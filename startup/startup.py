@@ -75,8 +75,9 @@ sampleclient = redis.Redis("xf12id2-smi-redis1.nsls2.bnl.gov", db=2, ssl=True, p
 samplestore = RedisJSONDict(sampleclient, "swaxssamples")
 
 # Raw Redis client for ephemeral GUI/status keys such as swaxsstatus:re_busy.
+# With timeouts, because the direct beam gate and its watch must not wait for a lost connection.
 statusclient = redis.Redis("xf12id2-smi-redis1.nsls2.bnl.gov", db=3, ssl=True, port=6380,
-                           password=redis_secret)
+                           password=redis_secret, socket_timeout=2, socket_connect_timeout=2)
 
 tiled_writing_client_raw = from_profile(
     "nsls2", api_key=os.environ["TILED_BLUESKY_WRITING_API_KEY_SMI"])["smi"]["raw"]

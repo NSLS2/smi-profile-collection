@@ -24,24 +24,48 @@ current = None  # the control of this session, for load_sample
 
 
 class DirectBeam:
-    def __init__(self, store, shutter, engine, *, clock=time.time, poll=2, wait=5):
+    """The mode as this session knows it.
+
+    The end is kept here on a clock of its own, so that neither a slow or lost Redis nor the clock of another computer
+    can keep the shutter open for longer.
+    """
+
+    def __init__(self, store, shutter, engine, *, clock=time.time, ticks=time.monotonic, poll=2, wait=5):
         self.store, self.shutter, self.engine = store, shutter, engine
-        self.clock, self.poll, self.wait = clock, poll, wait
+        self.clock, self.ticks, self.poll, self.wait = clock, ticks, poll, wait
         self.lock = threading.RLock()
-        self.doc = {}  # the last known mode, for when Redis cannot be reached
+        self.doc, self.seen, self.end = None, 0, 0  # the last known mode, when it was first seen, when it ends here
         self.stop = threading.Event()
 
+    def _note(self, doc):
+        """Remember a mode, and work out its end when it is new or was renewed."""
+        old, self.doc = self.doc, doc
+        if doc.get('active') is not True:
+            return
+        begun = not (old and old.get('active') is True)
+        if begun:
+            self.seen = self.ticks()
+        if begun or doc.get('until') != old.get('until'):
+            until, since = (v if isinstance(v, (int, float)) else 0 for v in (doc.get('until'), doc.get('since')))
+            # One that this session finds at its start may be old: its own end counts. One that appears while we watch
+            # counts from now, whatever the clock of the computer that wrote it says.
+            left = until - (self.clock() if old is None else since)
+            self.end = self.ticks() + max(0, min(MINUTES * 60, left))
+
     def read(self):
-        """The recorded mode; the last known one if Redis fails, so that a forgotten shutter still closes."""
+        """The recorded mode. If Redis fails or has lost the record, the last known one still counts."""
         try:
             value = self.store.get(KEY)
-            self.doc = json.loads(value) if value else {}
+            doc = json.loads(value) if value else None
         except Exception:
-            pass
+            return self.doc or {}
+        if doc is None and self.doc and self.doc.get('active') is True:
+            return self.doc
+        self._note(doc or {})
         return self.doc
 
     def write(self, **doc):
-        self.doc = doc
+        self._note(doc)
         self.store.set(KEY, json.dumps(doc))
 
     @property
@@ -81,33 +105,52 @@ class DirectBeam:
             self.write(**dict(doc, until=self.clock() + MINUTES * 60))
         return self.doc
 
+    def _over(self):
+        self.write(active=False, since=self.clock(), until=0, by='', problem='')
+
     def close(self):
-        """Close the fast shutter, then end the mode. Allowed at any time."""
+        """Close the fast shutter, then end the mode. Allowed at any time, and pressed before anything is waited for."""
+        self.shutter.close_cpt.put(1)
         with self.lock:
             try:
                 self._press(self.shutter.close_cpt, 'NOT OPEN')
             except Exception as exc:
-                doc = self.read()
+                doc = self.doc or self.read()
                 if doc.get('active'):
                     try:
                         self.write(**dict(doc, problem=f'The fast shutter did not close: {exc}'))
                     except Exception:
                         pass
                 raise
-            self.write(active=False, since=self.clock(), until=0, by='', problem='')
+            self._over()
         return 'closed'
+
+    def clear(self, seen_closed=False):
+        """End the mode when the shutter has no usable readback, after somebody has looked at the shutter."""
+        if seen_closed is not True:
+            raise RuntimeError('Look at the shutter first, and confirm that it is closed')
+        self.shutter.close_cpt.put(1)
+        with self.lock:
+            if self.shutter.read_state() == 'OPEN':
+                raise RuntimeError('The fast shutter reads open')
+            self._over()
+        return 'ended'
 
     def check(self):
         """One look: close when the time is up, and end the mode if the shutter was closed elsewhere."""
         with self.lock:
-            doc, now = self.read(), self.clock()
-            if doc.get('active') is not True:
+            if self.doc and self.doc.get('active') is True and self.ticks() >= self.end:
+                self.read()  # it may just have been renewed; with a lost Redis this returns what is known
+                if self.ticks() >= self.end:
+                    return self.close()
+            if self.read().get('active') is not True:
                 return
-            until = doc.get('until')
-            if not isinstance(until, (int, float)) or now >= until:
+            if self.ticks() >= self.end:
                 self.close()
-            elif now > doc.get('since', 0) + GRACE and self.shutter.read_state() == 'NOT OPEN':
-                self.write(active=False, since=now, until=0, by='', problem='')
+            elif self.ticks() > self.seen + GRACE and self.shutter.read_state() == 'NOT OPEN':
+                self._over()
+            elif self.store.get(KEY) is None:
+                self.write(**self.doc)  # Redis lost it, and the shutter is open
 
     def watch(self):
         while not self.stop.wait(self.poll):
@@ -126,7 +169,8 @@ def install_gate(RE, control, detectors):
         yield  # pragma: no cover - makes this a plan, so the refused plan can clean up
 
     def look(msg):
-        if msg.command in ('stage', 'trigger', 'kickoff'):
+        # Also a plan that starts the camera itself, without a trigger.
+        if msg.command in ('stage', 'trigger', 'kickoff') or (msg.command == 'set' and str(getattr(msg.obj, 'name', '')).endswith('_acquire')):
             root = getattr(msg.obj, 'root', msg.obj)
             if any(root is d for d in detectors) and control.active:
                 return refuse(), None
@@ -171,4 +215,9 @@ def direct_beam_surface(namespace, RE, store, detectors):
         """Close the fast shutter and end the direct beam mode. Allowed at any time."""
         return control.close()
 
-    return dict(direct_beam_open=direct_beam_open, direct_beam_renew=direct_beam_renew, direct_beam_close=direct_beam_close)
+    def direct_beam_clear(seen_closed: bool = False):
+        """Staff: end the mode when the readback is dead, after looking at the shutter."""
+        return control.clear(seen_closed)
+
+    return dict(direct_beam_open=direct_beam_open, direct_beam_renew=direct_beam_renew, direct_beam_close=direct_beam_close,
+                direct_beam_clear=direct_beam_clear)
