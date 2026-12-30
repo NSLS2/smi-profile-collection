@@ -26,6 +26,9 @@ databroker = "==2.0.0"
 # Broker.named("smi") opens a local Tiled catalog using SQLAlchemy asyncio.
 # SQLAlchemy 2.1 no longer brings greenlet in as a default dependency.
 greenlet = ">=3,<4"
+# From this build conda-forge makes orjson from meteorjson, the maintained fork. Before, it had
+# unpatched security flaws (CVE-2026-111182); redis-json-dict needs it.
+orjson = { version = ">=3.13.0", build-number = ">=2" }
 epicscorelibs = ">=7.0.7.99.1.1,<8"
 bluesky-tiled-plugins = ">=2.0.13"
 ophyd-async = ">=0.21.4,<0.22"
