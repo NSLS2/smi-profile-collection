@@ -201,3 +201,70 @@ def test_load_sample_resolves_shared_refined_version_at_execution():
     store.set_measurement_holder(None)
     with pytest.raises(ValueError, match='measurement holder'):
         engine(ns['load_sample'](*args))
+
+
+@pytest.fixture
+def two_proposals():
+    from smi_plans import Holder, Position, Sample, SampleStore
+    store = SampleStore({})
+    holder = Holder(name='bar')
+    samples = {}
+    for name, proposal in (('a', 'pass-111111'), ('b', 'pass-222222'), ('c', None)):
+        samples[name] = Sample(name=name, holder_id=holder.id, md={'proposal': proposal} if proposal else {},
+                               nominal=Position(frame='lab', piezo_x=1, piezo_y=2, piezo_z=3))
+        store.put_sample(samples[name])
+        holder.sample_ids.append(samples[name].id)
+    store.put_holder(holder)
+    mag = store.magazine()
+    mag.holder_ids.append(holder.id)
+    store._put_magazine(mag)
+    store.set_measurement_holder(holder.id)
+    p = SimpleNamespace(**{a: Signal(name=a, value=0.) for a in ('x', 'y', 'z', 'th')})
+    h = SimpleNamespace(**{a: Signal(name=a, value=0.) for a in ('x', 'y', 'z', 'theta', 'chi', 'phi')})
+    engine = RunEngine({'data_session': 'pass-111111', 'username': 'someone', 'cycle': '2026-3',
+                        'proposal': {'proposal_id': '111111'}})
+    swaps, failures = [], []
+
+    def swap(number):
+        """As proposal_swap: a new mapping, written one key at a time."""
+        swaps.append(number)
+        if failures and isinstance(failures[0], PermissionError):
+            raise type('AuthorizationError', (Exception,), {})('not allowed')
+        engine.md = dict(engine.md, data_session=f'pass-{number}', tiled_access_tags=[f'pass-{number}'])
+        if failures:
+            raise failures.pop()
+        engine.md['proposal'] = {'proposal_id': number}
+
+    load = sample_loading_surface({'piezo': p, 'stage': h}, store.backend, engine, swap)['load_sample']
+
+    def go(name, *more):
+        s = samples[name]
+        engine(load(holder.id, s.id, s.updated, 100., *more))
+    return SimpleNamespace(go=go, engine=engine, swaps=swaps, failures=failures, x=p.x)
+
+
+def test_load_sample_switches_to_the_proposal_of_the_sample(two_proposals, monkeypatch):
+    t = two_proposals
+    monkeypatch.setattr('smi_beamline.plans.workstation.time.sleep', lambda s: None)
+    t.go('a', 'pass-111111')
+    t.go('c')
+    assert not t.swaps
+    t.failures.append(OSError('API unavailable'))
+    t.go('b', 'pass-222222')
+    assert t.swaps == ['222222'] * 2 and t.engine.md['data_session'] == 'pass-222222'
+    assert t.engine.md['proposal'] == {'proposal_id': '222222'}
+    t.go('a')
+    assert t.engine.md['data_session'] == 'pass-111111'
+    with pytest.raises(ValueError, match='changed'):
+        t.go('a', 'pass-222222')
+
+
+@pytest.mark.parametrize('error, tries', [(PermissionError(), 1), (OSError('API unavailable'), 3)])
+def test_a_refused_switch_moves_nothing_and_keeps_the_old_proposal(two_proposals, monkeypatch, error, tries):
+    t = two_proposals
+    monkeypatch.setattr('smi_beamline.plans.workstation.time.sleep', lambda s: None)
+    t.failures.extend([error] * 3)
+    before = dict(t.engine.md)
+    with pytest.raises(ValueError, match='Could not switch to pass-222222'):
+        t.go('b')
+    assert dict(t.engine.md) == before and len(t.swaps) == tries and t.x.get() == 0

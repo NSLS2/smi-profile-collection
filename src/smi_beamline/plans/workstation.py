@@ -1,6 +1,8 @@
 """Single-device QueueServer controls for the first smi-acquire commissioning slice."""
 
+import asyncio
 import math
+import time
 
 from bluesky import plan_stubs as bps
 from bluesky_queueserver import parameter_annotation_decorator
@@ -128,10 +130,45 @@ def workstation_surface(namespace):
     return surface
 
 
-def sample_loading_surface(namespace, sample_mapping):
+# What proposal_swap writes, one key at a time.
+PROPOSAL_KEYS = ('data_session', 'username', 'start_datetime', 'tiled_access_tags', 'cycle', 'proposal')
+
+
+def switch_proposal(engine, data_session, swap, tries=3, wait=5):
+    """Run the checked ``proposal_swap`` completely or not at all.
+
+    The facility API fails now and then, which must not end a night's queue, so other errors than a
+    refused login are tried again. A failure part way would leave data going to the new proposal
+    with the old one's details, so everything is put back first.
+    """
+    number = data_session.removeprefix('pass-')
+    before = {k: engine.md[k] for k in PROPOSAL_KEYS if k in engine.md}
+    for left in reversed(range(tries)):
+        try:
+            swap(number)
+            details = engine.md.get('proposal') or {}
+            if engine.md.get('data_session') != data_session or str(details.get('proposal_id')) != number:
+                raise RuntimeError('the switch was incomplete')
+            return
+        except Exception as exc:
+            for k in PROPOSAL_KEYS:
+                if k in before:
+                    engine.md[k] = before[k]
+                elif k in engine.md:
+                    del engine.md[k]
+            if not left or type(exc).__name__ == 'AuthorizationError':
+                raise ValueError(f'Could not switch to {data_session}, so nothing was moved or measured: {exc}') from exc
+        time.sleep(wait)
+
+
+def sample_loading_surface(namespace, sample_mapping, engine=None, swap=None):
     """Worker adapter for smi_plans: IDs in queue items, resolved Sample in the plan."""
-    def load_sample(holder_id: str, sample_id: str, updated: float, max_step_um: float):
-        """Position piezo XYZ on an already-mounted holder; no exchange or metadata edits."""
+    def load_sample(holder_id: str, sample_id: str, updated: float, max_step_um: float, proposal: str = ''):
+        """Position piezo XYZ on an already-mounted holder; no exchange or sample edits.
+
+        A sample filed under another proposal first makes that one active, for this and later runs.
+        ``proposal`` (such as ``pass-123456``) states the one the client checked.
+        """
         from smi_plans import SampleStore
         from smi_plans._core import goto_sample
         if sample_mapping.get('schema_version') != 1:
@@ -147,6 +184,9 @@ def sample_loading_surface(namespace, sample_mapping):
         pos = s.runnable_position()  # refined first, otherwise nominal, just as in goto_sample
         if pos.frame != 'lab' or not math.isfinite(max_step_um) or max_step_um <= 0:
             raise ValueError('Need an absolute lab position and positive piezo travel cap')
+        own = s.md.get('proposal') or ''
+        if proposal and proposal != own:
+            raise ValueError('The proposal of this sample changed; refresh before loading')
         p, h = namespace['piezo'], namespace['stage']
         for a in ('x', 'y', 'z'):
             target = getattr(pos, 'piezo_' + a)
@@ -154,6 +194,19 @@ def sample_loading_surface(namespace, sample_mapping):
             if (target is None or not math.isfinite(target) or not math.isfinite(current)
                     or abs(target-current) > max_step_um):
                 raise ValueError('Missing or out-of-range piezo target; no move issued')
+        if own and engine is not None and engine.md.get('data_session') != own:
+            errors = []
+
+            def switch():
+                try:
+                    switch_proposal(engine, own, swap)
+                except Exception as exc:
+                    errors.append(exc)
+
+            # Slow requests to the facility API stay off the RunEngine's own loop.
+            yield from bps.wait_for([lambda: asyncio.to_thread(switch)])
+            if errors:
+                raise errors[0]
         skip = [p.th, h.x, h.y, h.z, h.theta, h.chi, h.phi]
         yield from goto_sample(s, piezo_dev=p, hexa_dev=h, skip=skip)
 

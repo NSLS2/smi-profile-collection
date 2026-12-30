@@ -48,7 +48,7 @@ displacement, so it also works on a tilted stage. Neither moves Z or rotations.
 
 Bookmark editing stays in the existing shared `swaxssamples` db=2 namespace.
 `load_holder()` reads holder membership; it is not a holder transfer plan. The
-worker's `load_sample(holder_id, sample_id, updated, max_step_um)` resolves a
+worker's `load_sample(holder_id, sample_id, updated, max_step_um, proposal='')` resolves a
 `Sample` by stable ID using `SampleStore(samplestore)`. It delegates motion to
 `smi_plans._core.goto_sample` and its existing refined-before-nominal rule,
 skipping theta and Huber axes for this piezo XYZ commissioning scope. Named
@@ -56,8 +56,14 @@ arguments or JSON positional args are sufficient; no Python objects on the wire.
 The worker refuses a stale version, mismatched measurement holder, non-lab frame,
 incomplete XYZ or excessive per-axis displacement before issuing motion. The
 caller must verify the actual mount; a stored ID is not physical confirmation.
-The plan does not exchange holders, change the active pointer or configure run
-metadata. Existing `smi_plans` measurement plans that already hold a `Sample`
+If the sample record names a proposal (`md['proposal']`, such as `pass-123456`)
+and another one is active, the plan runs `proposal_swap` before it moves. That
+checks the present login again. API failures are tried three times; if the switch
+does not succeed the old proposal is kept, nothing moves and the queue stops. The
+new proposal stays active afterwards. A client that passes `proposal` is refused
+if the record names another one.
+The plan does not exchange holders, change the active pointer or configure other
+run metadata. Existing `smi_plans` measurement plans that already hold a `Sample`
 continue to use `goto_sample` directly; there is no second positioning algorithm.
 
 ### User controls

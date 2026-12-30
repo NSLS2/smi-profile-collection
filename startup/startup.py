@@ -296,7 +296,8 @@ if IS_QS_WORKER:
         globals().pop(_name, None)
     globals().update(_workstation_surface(_devices_ns))
     from smi_beamline.plans.workstation import sample_loading_surface as _sample_loading_surface
-    globals().update(_sample_loading_surface(_devices_ns, samplestore))
+    from smi_beamline.plans.config import proposal_swap as _proposal_swap
+    globals().update(_sample_loading_surface(_devices_ns, samplestore, RE, _proposal_swap))
     from smi_beamline.plans.restore_optics import (
         restore_optics_surface as _restore_optics_surface, snapshot_functions as _snapshot_functions)
     globals().update(_restore_optics_surface(_devices_ns, mdsave))
