@@ -130,6 +130,26 @@ def workstation_surface(namespace):
     return surface
 
 
+SLITS = ('wbs', 'ssa', 'cslit', 'eslit', 'hfmslit', 'vfmslit', 'dsa')
+
+
+def slit_surface(namespace):
+    """Staff: one slit axis to the position chosen in an alignment scan. Only the axes that were loaded."""
+    axes = {f'{slit}.{attr}': getattr(namespace[slit], attr) for slit in SLITS if namespace.get(slit) is not None
+            for attr in namespace[slit].component_names}
+    if not axes:
+        return {}
+
+    @_target(*axes)
+    def move_slit(device, value: float):
+        """Staff: move one slit axis, such as ``wbs.h``, to ``value`` (mm). Finch keeps it inside the scan it was read from."""
+        if not any(device is axis for axis in axes.values()) or not math.isfinite(value):
+            raise ValueError('Expected a slit axis and a finite position')
+        yield from bps.mv(device, value)
+
+    return dict(move_slit=move_slit)
+
+
 # What proposal_swap writes, one key at a time.
 PROPOSAL_KEYS = ('data_session', 'username', 'start_datetime', 'tiled_access_tags', 'cycle', 'proposal')
 

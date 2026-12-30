@@ -309,6 +309,8 @@ if IS_QS_WORKER:
         restore_optics_surface as _restore_optics_surface, snapshot_functions as _snapshot_functions)
     globals().update(_restore_optics_surface(_devices_ns, mdsave))
     globals().update(_snapshot_functions(_devices_ns, mdsave))
+    from smi_beamline.plans.workstation import slit_surface as _slit_surface
+    globals().update(_slit_surface(_devices_ns))
     from smi_beamline.plans.user_controls import user_controls_surface as _user_controls_surface
     globals().update(_user_controls_surface(_devices_ns, RE))
 
@@ -407,6 +409,16 @@ try:
     from smi_beamline.plans.oav_snapshot import oav_snapshot, with_oav_snapshots
 except Exception as _exc:  # noqa: BLE001 -- never let optional camera helpers block startup
     print(f"\u2717 OAV snapshot helpers NOT exposed: "
+          f"{type(_exc).__name__}: {_exc}")
+
+# --- Peak analysis of every one-motor scan, published for the Alignment page of Finch. ---
+try:
+    from smi_beamline.plans.live_peak import PeakPublisher as _PeakPublisher
+
+    if _seam.get_status_store() is not None:
+        RE.subscribe(_PeakPublisher(_seam.get_status_store()))
+except Exception as _exc:  # noqa: BLE001 -- never let optional analysis block the session
+    print(f"\u2717 peak analysis NOT published: "
           f"{type(_exc).__name__}: {_exc}")
 
 # --- Interactive smi-plans peak/edge analysis helper. ---

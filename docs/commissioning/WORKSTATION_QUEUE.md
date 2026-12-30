@@ -75,6 +75,7 @@ Defined in `plans/user_controls.py` and `instances/pilatus.py`; both `primary` a
 | `shopen`, `shclose` | plan | Photon shutter with the DCM feedback; waits its turn in the queue |
 | `shutter_close_now` | function, background | Feedback off, then close, also during a scan. Fails if closing is not confirmed |
 | `shutter_open_now` | function, background | Open, then feedback on. Only with the RunEngine idle or paused |
+| `move_slit(device, value)` | plan, `primary` only | Staff: one slit axis, such as `wbs.h`, from the Alignment page |
 | `direct_beam_open(confirmed, by)` | function, background | Staff: hold the **fast** shutter open. Needs `confirmed=True` (YAG in, or beamline safe) and an idle RunEngine |
 | `direct_beam_renew`, `direct_beam_close` | function, background | 30 more minutes; close and end the mode, at any time |
 | `start_pump`, `start_vent` | plan | Start the chamber sequence and return, so sample moves keep working |

@@ -55,6 +55,7 @@ user_groups:
       - "move_piezo_xz"                  # reviewed top-down camera preview, X/Z only
       - "move_huber_xz"
       - "mvr"                            # workstation: one sample stage or piezo axis
+      - "move_slit"                      # staff: one slit axis, from the Alignment page
       - "move_energy"                    # energy.py: move the DCM/IVU to a target energy
       - "det_exposure_time"              # pilatus.py: set detector exposure (message-pure generator)
       - "multi_count"                    # pilatus.py: count multiple detectors
