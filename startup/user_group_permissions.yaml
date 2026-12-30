@@ -211,6 +211,7 @@ user_groups:
       - "linkam_off"
       - "camera_snapshot"
       - "load_sample"
+      - "det_exposure_time"              # detector exposure of a quick scan
       - "mv"
       - "mvr"
       - ":.*_from_spec$"                 # acquire_from_spec / nexafs_from_spec / giwaxs_from_spec / temperature_ramp_from_spec
