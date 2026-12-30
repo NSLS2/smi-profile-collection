@@ -399,12 +399,12 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/noarch/backoff-2.2.1-pyhd8ed1ab_1.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/backports-1.0-pyhd8ed1ab_5.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/backports.tarfile-1.2.0-pyhcf101f3_2.conda
-      - conda: https://conda.anaconda.org/conda-forge/noarch/bluesky-base-1.15.0-pyhd8ed1ab_0.conda
+      - conda: https://conda.anaconda.org/conda-forge/noarch/bluesky-base-1.16.0-pyhd8ed1ab_0.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/bluesky-httpserver-0.0.12-pyhd8ed1ab_1.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/bluesky-kafka-0.10.0-pyhd8ed1ab_1.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/bluesky-queueserver-0.0.27-pyhd8ed1ab_0.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/bluesky-queueserver-api-0.0.13-pyhd8ed1ab_0.conda
-      - conda: https://conda.anaconda.org/conda-forge/noarch/bluesky-tiled-plugins-2.0.16-pyhd8ed1ab_0.conda
+      - conda: https://conda.anaconda.org/conda-forge/noarch/bluesky-tiled-plugins-2.0.17-pyhd8ed1ab_0.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/bokeh-3.10.0-pyhd8ed1ab_0.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/boltons-26.2.0-pyhd8ed1ab_0.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/boto3-1.42.44-pyhd8ed1ab_0.conda
@@ -628,11 +628,11 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/noarch/textual-plotext-1.0.1-pyhd8ed1ab_1.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/threadpoolctl-3.7.0-pyhc455866_0.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/tifffile-2026.9.20-pyhc364b38_0.conda
-      - conda: https://conda.anaconda.org/conda-forge/noarch/tiled-0.2.24-pyhd8ed1ab_1.conda
-      - conda: https://conda.anaconda.org/conda-forge/noarch/tiled-base-0.2.24-pyhd8ed1ab_1.conda
-      - conda: https://conda.anaconda.org/conda-forge/noarch/tiled-client-0.2.24-pyhd8ed1ab_1.conda
-      - conda: https://conda.anaconda.org/conda-forge/noarch/tiled-formats-0.2.24-pyhd8ed1ab_1.conda
-      - conda: https://conda.anaconda.org/conda-forge/noarch/tiled-server-0.2.24-pyhd8ed1ab_1.conda
+      - conda: https://conda.anaconda.org/conda-forge/noarch/tiled-0.2.25-pyhd8ed1ab_0.conda
+      - conda: https://conda.anaconda.org/conda-forge/noarch/tiled-base-0.2.25-pyhd8ed1ab_0.conda
+      - conda: https://conda.anaconda.org/conda-forge/noarch/tiled-client-0.2.25-pyhd8ed1ab_0.conda
+      - conda: https://conda.anaconda.org/conda-forge/noarch/tiled-formats-0.2.25-pyhd8ed1ab_0.conda
+      - conda: https://conda.anaconda.org/conda-forge/noarch/tiled-server-0.2.25-pyhd8ed1ab_0.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/tomli-2.5.0-pyh5ded981_0.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/toolz-1.2.0-pyh5ded981_0.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/tqdm-4.70.1-pyhfa0c392_0.conda
@@ -1090,13 +1090,13 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/noarch/backoff-2.2.1-pyhd8ed1ab_1.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/backports-1.0-pyhd8ed1ab_5.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/backports.tarfile-1.2.0-pyhcf101f3_2.conda
-      - conda: https://conda.anaconda.org/conda-forge/noarch/bluesky-base-1.15.0-pyhd8ed1ab_0.conda
+      - conda: https://conda.anaconda.org/conda-forge/noarch/bluesky-base-1.16.0-pyhd8ed1ab_0.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/bluesky-httpserver-0.0.12-pyhd8ed1ab_1.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/bluesky-kafka-0.10.0-pyhd8ed1ab_1.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/bluesky-live-0.0.8-pyhd8ed1ab_1.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/bluesky-queueserver-0.0.27-pyhd8ed1ab_0.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/bluesky-queueserver-api-0.0.13-pyhd8ed1ab_0.conda
-      - conda: https://conda.anaconda.org/conda-forge/noarch/bluesky-tiled-plugins-2.0.16-pyhd8ed1ab_0.conda
+      - conda: https://conda.anaconda.org/conda-forge/noarch/bluesky-tiled-plugins-2.0.17-pyhd8ed1ab_0.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/bluesky-widgets-0.0.17-pyhd8ed1ab_1.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/bokeh-3.10.0-pyhd8ed1ab_0.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/boltons-26.2.0-pyhd8ed1ab_0.conda
@@ -1322,11 +1322,11 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/noarch/textual-plotext-1.0.1-pyhd8ed1ab_1.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/threadpoolctl-3.7.0-pyhc455866_0.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/tifffile-2026.9.20-pyhc364b38_0.conda
-      - conda: https://conda.anaconda.org/conda-forge/noarch/tiled-0.2.24-pyhd8ed1ab_1.conda
-      - conda: https://conda.anaconda.org/conda-forge/noarch/tiled-base-0.2.24-pyhd8ed1ab_1.conda
-      - conda: https://conda.anaconda.org/conda-forge/noarch/tiled-client-0.2.24-pyhd8ed1ab_1.conda
-      - conda: https://conda.anaconda.org/conda-forge/noarch/tiled-formats-0.2.24-pyhd8ed1ab_1.conda
-      - conda: https://conda.anaconda.org/conda-forge/noarch/tiled-server-0.2.24-pyhd8ed1ab_1.conda
+      - conda: https://conda.anaconda.org/conda-forge/noarch/tiled-0.2.25-pyhd8ed1ab_0.conda
+      - conda: https://conda.anaconda.org/conda-forge/noarch/tiled-base-0.2.25-pyhd8ed1ab_0.conda
+      - conda: https://conda.anaconda.org/conda-forge/noarch/tiled-client-0.2.25-pyhd8ed1ab_0.conda
+      - conda: https://conda.anaconda.org/conda-forge/noarch/tiled-formats-0.2.25-pyhd8ed1ab_0.conda
+      - conda: https://conda.anaconda.org/conda-forge/noarch/tiled-server-0.2.25-pyhd8ed1ab_0.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/toml-0.10.2-pyhcf101f3_3.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/tomli-2.5.0-pyh5ded981_0.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/toolz-1.2.0-pyh5ded981_0.conda
@@ -1775,10 +1775,10 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/noarch/backoff-2.2.1-pyhd8ed1ab_1.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/backports-1.0-pyhd8ed1ab_5.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/backports.tarfile-1.2.0-pyhcf101f3_2.conda
-      - conda: https://conda.anaconda.org/conda-forge/noarch/bluesky-base-1.15.0-pyhd8ed1ab_0.conda
+      - conda: https://conda.anaconda.org/conda-forge/noarch/bluesky-base-1.16.0-pyhd8ed1ab_0.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/bluesky-kafka-0.10.0-pyhd8ed1ab_1.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/bluesky-queueserver-0.0.27-pyhd8ed1ab_0.conda
-      - conda: https://conda.anaconda.org/conda-forge/noarch/bluesky-tiled-plugins-2.0.16-pyhd8ed1ab_0.conda
+      - conda: https://conda.anaconda.org/conda-forge/noarch/bluesky-tiled-plugins-2.0.17-pyhd8ed1ab_0.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/bokeh-3.10.0-pyhd8ed1ab_0.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/boltons-26.2.0-pyhd8ed1ab_0.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/boto3-1.42.44-pyhd8ed1ab_0.conda
@@ -2001,11 +2001,11 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/noarch/textual-plotext-1.0.1-pyhd8ed1ab_1.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/threadpoolctl-3.7.0-pyhc455866_0.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/tifffile-2026.9.20-pyhc364b38_0.conda
-      - conda: https://conda.anaconda.org/conda-forge/noarch/tiled-0.2.24-pyhd8ed1ab_1.conda
-      - conda: https://conda.anaconda.org/conda-forge/noarch/tiled-base-0.2.24-pyhd8ed1ab_1.conda
-      - conda: https://conda.anaconda.org/conda-forge/noarch/tiled-client-0.2.24-pyhd8ed1ab_1.conda
-      - conda: https://conda.anaconda.org/conda-forge/noarch/tiled-formats-0.2.24-pyhd8ed1ab_1.conda
-      - conda: https://conda.anaconda.org/conda-forge/noarch/tiled-server-0.2.24-pyhd8ed1ab_1.conda
+      - conda: https://conda.anaconda.org/conda-forge/noarch/tiled-0.2.25-pyhd8ed1ab_0.conda
+      - conda: https://conda.anaconda.org/conda-forge/noarch/tiled-base-0.2.25-pyhd8ed1ab_0.conda
+      - conda: https://conda.anaconda.org/conda-forge/noarch/tiled-client-0.2.25-pyhd8ed1ab_0.conda
+      - conda: https://conda.anaconda.org/conda-forge/noarch/tiled-formats-0.2.25-pyhd8ed1ab_0.conda
+      - conda: https://conda.anaconda.org/conda-forge/noarch/tiled-server-0.2.25-pyhd8ed1ab_0.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/tomli-2.5.0-pyh5ded981_0.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/toolz-1.2.0-pyh5ded981_0.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/tqdm-4.70.1-pyhfa0c392_0.conda
@@ -2447,10 +2447,10 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/noarch/backoff-2.2.1-pyhd8ed1ab_1.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/backports-1.0-pyhd8ed1ab_5.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/backports.tarfile-1.2.0-pyhcf101f3_2.conda
-      - conda: https://conda.anaconda.org/conda-forge/noarch/bluesky-base-1.15.0-pyhd8ed1ab_0.conda
+      - conda: https://conda.anaconda.org/conda-forge/noarch/bluesky-base-1.16.0-pyhd8ed1ab_0.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/bluesky-kafka-0.10.0-pyhd8ed1ab_1.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/bluesky-queueserver-0.0.27-pyhd8ed1ab_0.conda
-      - conda: https://conda.anaconda.org/conda-forge/noarch/bluesky-tiled-plugins-2.0.16-pyhd8ed1ab_0.conda
+      - conda: https://conda.anaconda.org/conda-forge/noarch/bluesky-tiled-plugins-2.0.17-pyhd8ed1ab_0.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/bokeh-3.10.0-pyhd8ed1ab_0.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/boltons-26.2.0-pyhd8ed1ab_0.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/boto3-1.42.44-pyhd8ed1ab_0.conda
@@ -2677,11 +2677,11 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/noarch/textual-plotext-1.0.1-pyhd8ed1ab_1.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/threadpoolctl-3.7.0-pyhc455866_0.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/tifffile-2026.9.20-pyhc364b38_0.conda
-      - conda: https://conda.anaconda.org/conda-forge/noarch/tiled-0.2.24-pyhd8ed1ab_1.conda
-      - conda: https://conda.anaconda.org/conda-forge/noarch/tiled-base-0.2.24-pyhd8ed1ab_1.conda
-      - conda: https://conda.anaconda.org/conda-forge/noarch/tiled-client-0.2.24-pyhd8ed1ab_1.conda
-      - conda: https://conda.anaconda.org/conda-forge/noarch/tiled-formats-0.2.24-pyhd8ed1ab_1.conda
-      - conda: https://conda.anaconda.org/conda-forge/noarch/tiled-server-0.2.24-pyhd8ed1ab_1.conda
+      - conda: https://conda.anaconda.org/conda-forge/noarch/tiled-0.2.25-pyhd8ed1ab_0.conda
+      - conda: https://conda.anaconda.org/conda-forge/noarch/tiled-base-0.2.25-pyhd8ed1ab_0.conda
+      - conda: https://conda.anaconda.org/conda-forge/noarch/tiled-client-0.2.25-pyhd8ed1ab_0.conda
+      - conda: https://conda.anaconda.org/conda-forge/noarch/tiled-formats-0.2.25-pyhd8ed1ab_0.conda
+      - conda: https://conda.anaconda.org/conda-forge/noarch/tiled-server-0.2.25-pyhd8ed1ab_0.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/tomli-2.5.0-pyh5ded981_0.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/toolz-1.2.0-pyh5ded981_0.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/tqdm-4.70.1-pyhfa0c392_0.conda
@@ -9723,9 +9723,9 @@ packages:
   run_exports: {}
   size: 35739
   timestamp: 1767290467820
-- conda: https://conda.anaconda.org/conda-forge/noarch/bluesky-base-1.15.0-pyhd8ed1ab_0.conda
-  sha256: 38deaad881e8c1ba535babccf20d01398df13f8bb84bf0e103d65c063284a3b4
-  md5: 6a621bab88f24e180883248f0909ca61
+- conda: https://conda.anaconda.org/conda-forge/noarch/bluesky-base-1.16.0-pyhd8ed1ab_0.conda
+  sha256: 514b046827dd23dfc38511fea4ce7a433e67f6b2d44c7dfd3541ebd2859f724a
+  md5: cf2ad7273088134648f00732c0e92e86
   depends:
   - cycler
   - event-model >=1.14.0
@@ -9734,7 +9734,7 @@ packages:
   - msgpack-python
   - numpy
   - opentelemetry-api
-  - python >=3.10
+  - python >=3.11
   - toolz
   - tqdm >=4.44
   - zict
@@ -9743,8 +9743,8 @@ packages:
   purls:
   - pkg:pypi/bluesky?source=hash-mapping
   run_exports: {}
-  size: 281595
-  timestamp: 1776282512464
+  size: 285164
+  timestamp: 1793357075819
 - conda: https://conda.anaconda.org/conda-forge/noarch/bluesky-httpserver-0.0.12-pyhd8ed1ab_1.conda
   sha256: d2df40657f96fdd0bb655c468818749331ed41d05d371eb16421e8863e4faff4
   md5: 68ca5598352f6a4b603164fe17ce5061
@@ -9849,9 +9849,9 @@ packages:
   run_exports: {}
   size: 81929
   timestamp: 1769286011762
-- conda: https://conda.anaconda.org/conda-forge/noarch/bluesky-tiled-plugins-2.0.16-pyhd8ed1ab_0.conda
-  sha256: 9da883f0df78c0a53ba708d3502b52c1aaa9ca5f80b32f7eb29c4ebe9378f70e
-  md5: 130dc076999da35993b80f896dbf8fbd
+- conda: https://conda.anaconda.org/conda-forge/noarch/bluesky-tiled-plugins-2.0.17-pyhd8ed1ab_0.conda
+  sha256: f56ba073ff636455400efe02ec6e39ad64a42c5c442cd0327ecd2d5cbfb21427
+  md5: 5d0117dd6102f95f78b60ea48076c237
   depends:
   - dask-core
   - event-model
@@ -9859,11 +9859,12 @@ packages:
   - mongoquery
   - ndindex
   - numpy
+  - opentelemetry-api
   - pandas
   - pyarrow
   - python >=3.11
   - pytz
-  - tiled-client >=0.2.21
+  - tiled-client >=0.2.22
   - tzlocal
   - xarray
   license: BSD-3-Clause
@@ -9871,8 +9872,8 @@ packages:
   purls:
   - pkg:pypi/bluesky-tiled-plugins?source=hash-mapping
   run_exports: {}
-  size: 76299
-  timestamp: 1795616779779
+  size: 80926
+  timestamp: 1798611218628
 - conda: https://conda.anaconda.org/conda-forge/noarch/bluesky-widgets-0.0.17-pyhd8ed1ab_1.conda
   sha256: b436f79f6dae2a1e102fe327f98bd8cb33b0ac01109a7452c3b0bcf7ef96e330
   md5: 41fd7cea1cabdf4ee175493b264c8ca3
@@ -13301,23 +13302,22 @@ packages:
   run_exports: {}
   size: 232972
   timestamp: 1790152430274
-- conda: https://conda.anaconda.org/conda-forge/noarch/tiled-0.2.24-pyhd8ed1ab_1.conda
-  sha256: 8606562e9553a648c02994dc919bb38970c3db61310131b6fce6fd0a9f475473
-  md5: 1c08c87c59c2ad84a71072f2f618d07f
+- conda: https://conda.anaconda.org/conda-forge/noarch/tiled-0.2.25-pyhd8ed1ab_0.conda
+  sha256: 12f61fe1dceff18e4763fee970fd9de062034450f3cc12dfdea2e64bba0de54b
+  md5: 9d6c85f926ce1ac5656a8a557774aaa5
   depends:
   - python >=3.11
-  - tiled-client 0.2.24 pyhd8ed1ab_1
-  - tiled-formats 0.2.24 pyhd8ed1ab_1
-  - tiled-server 0.2.24 pyhd8ed1ab_1
+  - tiled-client 0.2.25 pyhd8ed1ab_0
+  - tiled-formats 0.2.25 pyhd8ed1ab_0
+  - tiled-server 0.2.25 pyhd8ed1ab_0
   license: BSD-3-Clause
-  license_family: BSD
   purls: []
   run_exports: {}
-  size: 9006
-  timestamp: 1797363014179
-- conda: https://conda.anaconda.org/conda-forge/noarch/tiled-base-0.2.24-pyhd8ed1ab_1.conda
-  sha256: 2aab0da9817b1023e760eadc261eb371e3ddcb6c213f5c17f5eb9afa859bc422
-  md5: a4c484d6bbfdac1d532b1f78e67a2c26
+  size: 9235
+  timestamp: 1798511292453
+- conda: https://conda.anaconda.org/conda-forge/noarch/tiled-base-0.2.25-pyhd8ed1ab_0.conda
+  sha256: dfbe3e81004ae8544c34e7d428b038e51c5bd210e8725c498c3e0256e24d2f6a
+  md5: fb9ec5f7c37d41e08fcfe89ada25e11c
   depends:
   - appdirs
   - awkward
@@ -13328,7 +13328,7 @@ packages:
   - jsonpatch
   - jsonschema
   - lz4
-  - meteorjson
+  - meteorjson >=3.13.0,<4
   - msgpack-python >=1.0.0
   - ndindex
   - numpy
@@ -13345,15 +13345,14 @@ packages:
   - xarray
   - zstandard
   license: BSD-3-Clause
-  license_family: BSD
   purls:
-  - pkg:pypi/tiled?source=hash-mapping
+  - pkg:pypi/tiled?source=compressed-mapping
   run_exports: {}
-  size: 1602358
-  timestamp: 1797363002114
-- conda: https://conda.anaconda.org/conda-forge/noarch/tiled-client-0.2.24-pyhd8ed1ab_1.conda
-  sha256: b08a0efce30304417f22a796e77078284fb7e9ef1a521e94b240a0c210276597
-  md5: d88f20fd0af34ef2dd86c5bda7ae60df
+  size: 1601958
+  timestamp: 1798511280409
+- conda: https://conda.anaconda.org/conda-forge/noarch/tiled-client-0.2.25-pyhd8ed1ab_0.conda
+  sha256: b322715c46638f5a79ff84bf9e896f4d0f92b565bf8690c522c52bc95421aa38
+  md5: 71030af9a17fe1641ab5ba5032b56b63
   depends:
   - entrypoints
   - platformdirs
@@ -13361,17 +13360,17 @@ packages:
   - python >=3.11
   - rich
   - stamina
-  - tiled-base 0.2.24 pyhd8ed1ab_1
+  - tiled-base 0.2.25 pyhd8ed1ab_0
+  - watchfiles
   - websockets
   license: BSD-3-Clause
-  license_family: BSD
   purls: []
   run_exports: {}
-  size: 8588
-  timestamp: 1797363006601
-- conda: https://conda.anaconda.org/conda-forge/noarch/tiled-formats-0.2.24-pyhd8ed1ab_1.conda
-  sha256: 0b4f1e9971c3b24f35939c631dc9795a63cf0da69b71812fba7be6cd6feaed6e
-  md5: 5c144aeddabe454fdfd20034dbab273c
+  size: 8961
+  timestamp: 1798511284868
+- conda: https://conda.anaconda.org/conda-forge/noarch/tiled-formats-0.2.25-pyhd8ed1ab_0.conda
+  sha256: 95959b88813c6522660564e535962e77d16ccb45455064f24033eeb90b791923
+  md5: 1e91892b0117a972e75e10c518f65757
   depends:
   - h5netcdf
   - h5py
@@ -13380,16 +13379,15 @@ packages:
   - pillow
   - python >=3.11
   - tifffile
-  - tiled-base 0.2.24 pyhd8ed1ab_1
+  - tiled-base 0.2.25 pyhd8ed1ab_0
   license: BSD-3-Clause
-  license_family: BSD
   purls: []
   run_exports: {}
-  size: 8461
-  timestamp: 1797363009160
-- conda: https://conda.anaconda.org/conda-forge/noarch/tiled-server-0.2.24-pyhd8ed1ab_1.conda
-  sha256: 79beb7e9b1fe5f860b37b41af06f960b70dacdc8a332507581f6dc509b82e4c0
-  md5: 5ba5563afb8ec936f3114bae39584b6d
+  size: 8638
+  timestamp: 1798511287406
+- conda: https://conda.anaconda.org/conda-forge/noarch/tiled-server-0.2.25-pyhd8ed1ab_0.conda
+  sha256: aa634e90a7f1a69890341ded6188617147c9dfbe9230633f502b71f34fbfeb3c
+  md5: 5c20987f86cbf0625fc32664f8b487ee
   depends:
   - adbc-driver-manager
   - adbc-driver-postgresql
@@ -13421,17 +13419,16 @@ packages:
   - stamina
   - starlette >=0.48.0
   - strawberry-graphql >=0.315.3
-  - tiled-base 0.2.24 pyhd8ed1ab_1
+  - tiled-base 0.2.25 pyhd8ed1ab_0
   - toolz
   - uvicorn
   - watchfiles
   - zarr
   license: BSD-3-Clause
-  license_family: BSD
   purls: []
   run_exports: {}
-  size: 8898
-  timestamp: 1797363011637
+  size: 9209
+  timestamp: 1798511289906
 - conda: https://conda.anaconda.org/conda-forge/noarch/toml-0.10.2-pyhcf101f3_3.conda
   sha256: fd30e43699cb22ab32ff3134d3acf12d6010b5bbaa63293c37076b50009b91f8
   md5: d0fc809fa4c4d85e959ce4ab6e1de800
