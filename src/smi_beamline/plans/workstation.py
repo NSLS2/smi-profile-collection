@@ -171,6 +171,8 @@ def sample_loading_surface(namespace, sample_mapping, engine=None, swap=None):
         """
         from smi_plans import SampleStore
         from smi_plans._core import goto_sample
+        from smi_beamline.plans.direct_beam import refuse_sample_move
+        yield from refuse_sample_move()
         if sample_mapping.get('schema_version') != 1:
             raise ValueError('Uninitialized or unsupported shared sample store')
         store = SampleStore(sample_mapping)

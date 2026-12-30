@@ -75,12 +75,19 @@ Defined in `plans/user_controls.py` and `instances/pilatus.py`; both `primary` a
 | `shopen`, `shclose` | plan | Photon shutter with the DCM feedback; waits its turn in the queue |
 | `shutter_close_now` | function, background | Feedback off, then close, also during a scan. Fails if closing is not confirmed |
 | `shutter_open_now` | function, background | Open, then feedback on. Only with the RunEngine idle or paused |
+| `direct_beam_open(confirmed, by)` | function, background | Staff: hold the **fast** shutter open. Needs `confirmed=True` (YAG in, or beamline safe) and an idle RunEngine |
+| `direct_beam_renew`, `direct_beam_close` | function, background | 30 more minutes; close and end the mode, at any time |
 | `start_pump`, `start_vent` | plan | Start the chamber sequence and return, so sample moves keep working |
 | `linkam_set(temperature, rate)`, `linkam_off` | plan | Set C and C/min and heat, without waiting; or stop |
 | `camera_snapshot(label, md)` | plan | One run with a picture from each sample camera |
 | `move_piezo_xz`, `move_huber_xz` | plan | As the XY moves below, for the top-down camera |
 | `mv` with `oav2_acquire_time` | plan | Top-down camera exposure, 0.0001-2 s |
 | `project_set` | function | Project name for later runs |
+
+While the fast shutter is held open (`plans/direct_beam.py`), plans that use the Pilatus detectors and `load_sample` are
+refused, also from the console; manual piezo and Huber moves are not. The mode is the Redis key `swaxsstatus:direct_beam` (db 3),
+which Finch and Phoebus read and Phoebus also writes. The worker closes the shutter 30 minutes after the last confirmation.
+No worker, no automatic closing: a worker that starts later catches up.
 
 Queue `start_pump` or `start_vent` together with the instruction that stops the queue after it:
 

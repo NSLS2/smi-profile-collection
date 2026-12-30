@@ -359,6 +359,16 @@ except Exception as _exc:  # noqa: BLE001 -- never let the gate setup block the 
     print(f"\u2717 chamber experiment gate NOT installed: "
           f"{type(_exc).__name__}: {_exc}")
 
+# --- Direct beam mode: the fast shutter held open by hand; no Pilatus plans or load_sample meanwhile. ---
+try:
+    from smi_beamline.plans.direct_beam import direct_beam_surface as _direct_beam_surface
+
+    globals().update(_direct_beam_surface(
+        globals(), _seam.get_re(), _seam.get_status_store(), [pil2M, pil900KW]))
+except Exception as _exc:  # noqa: BLE001 -- never let the gate setup block the session
+    print(f"\u2717 direct beam mode NOT installed: "
+          f"{type(_exc).__name__}: {_exc}")
+
 # --- Managed energy-move preprocessor (feedback-managed large energy moves). ---
 # Append a preprocessor so EVERY plan energy move (scans, bps.mv(energy, E), queued multi-edge
 # plans) larger than 500 eV is routed through the feedback-managed ``energy_walk`` in 500 eV

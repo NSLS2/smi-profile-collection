@@ -183,6 +183,9 @@ user_groups:
       - "snapshot_remove"
       - "shutter_close_now"              # call both with run_in_background=True
       - "shutter_open_now"
+      - "direct_beam_open"               # staff: hold the fast shutter open, at most 30 min
+      - "direct_beam_renew"
+      - "direct_beam_close"
     forbidden_functions:
       - ":^_"
 
@@ -230,6 +233,9 @@ user_groups:
       - "chamber_status"
       - "shutter_close_now"
       - "shutter_open_now"
+      - "direct_beam_open"               # staff: hold the fast shutter open, at most 30 min
+      - "direct_beam_renew"
+      - "direct_beam_close"
       - "project_set"                    # project name only; the proposal stays with staff
     forbidden_functions:
       - ":^_"
