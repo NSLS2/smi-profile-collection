@@ -130,6 +130,33 @@ def workstation_surface(namespace):
     return surface
 
 
+def stages_surface(namespace):
+    """Both sample stages in one move, to absolute positions as the motor records show them."""
+    piezo, stage = namespace.get('piezo'), namespace.get('stage')
+    if piezo is None or stage is None:
+        return {}
+    axes = {'piezo_' + a: getattr(piezo, attr, None) for a, attr in (('x', 'x'), ('y', 'y'), ('z', 'z'), ('th', 'th'), ('chi', 'ch'))}
+    axes.update({'stage_' + a: getattr(stage, a + '_real', None) or getattr(stage, a, None) for a in ('x', 'y', 'z', 'theta', 'chi', 'phi')})
+
+    def move_stages(positions: dict):
+        """Move piezo axes (um, deg) and Huber axes (mm, deg) together, such as ``{"piezo_x": 100, "stage_y": 1.5}``.
+
+        The Huber goes by its real motors, as saved positions do. All limits are checked before the first move.
+        """
+        if not isinstance(positions, dict) or not positions:
+            raise ValueError('Expected positions by axis')
+        moves = []
+        for name, value in positions.items():
+            motor = axes.get(name)
+            if motor is None or isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+                raise ValueError(f'Expected a sample axis and a finite position, not {name}: {value}')
+            motor.check_value(value)
+            moves += [motor, value]
+        yield from bps.mv(*moves)
+
+    return dict(move_stages=move_stages)
+
+
 SLITS = ('wbs', 'ssa', 'cslit', 'eslit', 'hfmslit', 'vfmslit', 'dsa')
 
 
@@ -248,4 +275,4 @@ def sample_loading_surface(namespace, sample_mapping, engine=None, swap=None):
                 raise errors[0]
         yield from bps.mv(*moves)  # both stages together
 
-    return {'load_sample': load_sample} if {'piezo', 'stage'} <= namespace.keys() else {}
+    return {'load_sample': load_sample, **stages_surface(namespace)} if {'piezo', 'stage'} <= namespace.keys() else {}

@@ -50,6 +50,7 @@ user_groups:
       # profile acquisition / motion plans -----------------------------------------------------
       - "mv"                             # exposure, sample axes, WAXS arc, energy or attenuation factor
       - "load_sample"                    # resolve a shared bookmark, move piezo XYZ only
+      - "move_stages"                    # piezo and Huber together, absolute
       - "move_piezo_xy"                  # reviewed on-axis camera preview, X/Y only
       - "move_huber_xy"
       - "move_piezo_xz"                  # reviewed top-down camera preview, X/Z only
@@ -212,6 +213,7 @@ user_groups:
       - "linkam_off"
       - "camera_snapshot"
       - "load_sample"
+      - "move_stages"                    # piezo and Huber together, absolute
       - "det_exposure_time"              # detector exposure of a quick scan
       - "mv"
       - "mvr"

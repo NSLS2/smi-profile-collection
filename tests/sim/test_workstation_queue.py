@@ -302,3 +302,23 @@ def test_nothing_moves_when_one_axis_is_beyond_its_limit(two_proposals, monkeypa
     with pytest.raises(ValueError, match='beyond its limit'):
         t.go('a')
     assert t.x.get() == 0
+
+
+@pytest.mark.parametrize('group', ['primary', 'gui'])
+def test_both_stages_move_together_through_the_queue(group):
+    axis = lambda *names: SimpleNamespace(**{n: Signal(name=n, value=0.) for n in names})
+    piezo, stage = axis('x', 'y', 'z', 'th', 'ch'), axis('x', 'x_real', 'y', 'z', 'theta', 'chi', 'phi')
+    ns = sample_loading_surface({'piezo': piezo, 'stage': stage}, {})
+    plans, devices, ps, ds = existing_plans_and_devices_from_nspace(nspace=ns)
+    ap, ad = load_allowed_plans_and_devices(existing_plans=plans, existing_devices=devices,
+        path_user_group_permissions=str(Path(__file__).resolve().parents[2] / 'startup/user_group_permissions.yaml'))
+
+    def move(positions):
+        p = prepare_plan({'name': 'move_stages', 'item_type': 'plan', 'args': [positions], 'user_group': group},
+                         plans_in_nspace=ps, devices_in_nspace=ds, allowed_plans=ap, allowed_devices=ad)
+        RunEngine({})(p['callable'](*p['args'], **p['kwargs']))
+    move({'piezo_x': 5, 'piezo_y': 6., 'stage_x': 1.5})
+    assert (piezo.x.get(), piezo.y.get(), stage.x_real.get(), stage.x.get()) == (5, 6, 1.5, 0)
+    for bad in ({}, {'piezo_x': float('nan')}, {'energy': 1.}, {'piezo_x': True}):
+        with pytest.raises(ValueError):
+            move(bad)
