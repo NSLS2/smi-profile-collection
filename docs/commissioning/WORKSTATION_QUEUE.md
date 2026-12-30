@@ -49,9 +49,10 @@ displacement, so it also works on a tilted stage. Neither moves Z or rotations.
 Bookmark editing stays in the existing shared `swaxssamples` db=2 namespace.
 `load_holder()` reads holder membership; it is not a holder transfer plan. The
 worker's `load_sample(holder_id, sample_id, updated, max_step_um, proposal='')` resolves a
-`Sample` by stable ID using `SampleStore(samplestore)`. It delegates motion to
-`smi_plans._core.goto_sample` and its existing refined-before-nominal rule,
-skipping theta and Huber axes for this piezo XYZ commissioning scope. Named
+`Sample` by stable ID using `SampleStore(samplestore)`. It moves the piezo
+and the Huber together to where the sample was saved, refined before nominal: X, Y, Z and the
+angles of both, the Huber by its real motors. Axes that were not saved stay. All motor limits
+are checked before anything moves; there is no other limit on the Huber. Named
 arguments or JSON positional args are sufficient; no Python objects on the wire.
 The worker refuses a stale version, mismatched measurement holder, non-lab frame,
 incomplete XYZ or excessive per-axis displacement before issuing motion. The

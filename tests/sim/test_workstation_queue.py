@@ -188,7 +188,7 @@ def test_load_sample_resolves_shared_refined_version_at_execution():
                             plans_in_nspace=ps, devices_in_nspace=ds, allowed_plans=ap, allowed_devices=ad)
     engine = RunEngine({})
     engine(prepared['callable'](*prepared['args']))
-    assert (p.x.get(),p.y.get(),p.z.get(),h.x.get()) == (1,2,3,0)
+    assert (p.x.get(),p.y.get(),p.z.get(),h.x.get(),h.y.get()) == (1,2,3,90,0)  # the axes that were saved, of both stages
     assert store.magazine().active_sample_id is None
     p.x.set(10).wait()
     with pytest.raises(ValueError, match='no move issued'):
@@ -240,7 +240,7 @@ def two_proposals():
     def go(name, *more):
         s = samples[name]
         engine(load(holder.id, s.id, s.updated, 100., *more))
-    return SimpleNamespace(go=go, engine=engine, swaps=swaps, failures=failures, x=p.x)
+    return SimpleNamespace(go=go, engine=engine, swaps=swaps, failures=failures, x=p.x, y=p.y)
 
 
 def test_load_sample_switches_to_the_proposal_of_the_sample(two_proposals, monkeypatch):
@@ -268,3 +268,37 @@ def test_a_refused_switch_moves_nothing_and_keeps_the_old_proposal(two_proposals
     with pytest.raises(ValueError, match='Could not switch to pass-222222'):
         t.go('b')
     assert dict(t.engine.md) == before and len(t.swaps) == tries and t.x.get() == 0
+
+
+def test_a_position_is_both_stages_and_all_limits_come_first():
+    from ophyd import Signal
+    from smi_plans import Position, Sample
+    from smi_beamline.plans.workstation import saved_axes
+
+    class Motor(Signal):
+        limit = 50
+
+        def check_value(self, value):
+            if abs(value) > self.limit:
+                raise ValueError(f'{self.name} beyond its limit')
+    axis = lambda *names: SimpleNamespace(**{n: Motor(name=n, value=0.) for n in names})
+    piezo, stage = axis('x', 'y', 'z', 'th', 'ch'), axis('x', 'x_real', 'y', 'y_real', 'z', 'z_real', 'theta', 'theta_real', 'chi', 'chi_real', 'phi', 'phi_real')
+    pos = Position(frame='lab', piezo_x=1, piezo_y=2, piezo_z=3, piezo_th=.5, stage_x=4, stage_y=5, stage_z=6, stage_theta=1, stage_chi=2, stage_phi=30)
+    sample = Sample(name='film', md={'capture_piezo_chi': .25})
+    found = {name: (motor, target) for motor, target, name in saved_axes(piezo, stage, sample, pos)}
+    assert found['stage_x'] == (stage.x_real, 4) and found['stage_phi'] == (stage.phi_real, 30)  # never the lab axes
+    assert found['piezo_chi'] == (piezo.ch, .25) and len(found) == 11
+    alone = saved_axes(piezo, stage, Sample(name='old'), Position(frame='lab', piezo_x=1, piezo_y=2, piezo_z=3))
+    assert [name for *_, name in alone] == ['piezo_x', 'piezo_y', 'piezo_z']
+
+
+def test_nothing_moves_when_one_axis_is_beyond_its_limit(two_proposals, monkeypatch):
+    t = two_proposals
+
+    def refuse(value):
+        if value > 1.5:
+            raise ValueError('beyond its limit')
+    monkeypatch.setattr(t.y, 'check_value', refuse)
+    with pytest.raises(ValueError, match='beyond its limit'):
+        t.go('a')
+    assert t.x.get() == 0

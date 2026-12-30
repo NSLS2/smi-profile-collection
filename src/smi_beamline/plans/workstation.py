@@ -181,16 +181,32 @@ def switch_proposal(engine, data_session, swap, tries=3, wait=5):
         time.sleep(wait)
 
 
+def saved_axes(piezo, stage, sample, pos):
+    """(motor, target, name) for every axis saved with a sample.
+
+    Clients save the motor records of the Huber. Its lab axes differ from them when the stage is tilted, and
+    would be worked out from angles that are still moving, so the real motors go back to their own positions.
+    """
+    found = [(getattr(piezo, a), getattr(pos, 'piezo_' + a), 'piezo_' + a) for a in ('x', 'y', 'z')]
+    found.append((getattr(piezo, 'th', None), pos.piezo_th, 'piezo_th'))
+    found.append((getattr(piezo, 'ch', None), sample.md.get('capture_piezo_chi'), 'piezo_chi'))
+    found += [(getattr(stage, f'{a}_real', None) or getattr(stage, a), getattr(pos, 'stage_' + a), 'stage_' + a)
+              for a in ('x', 'y', 'z', 'theta', 'chi', 'phi')]
+    return [f for i, f in enumerate(found) if i < 3 or (f[0] is not None and f[1] is not None)]
+
+
 def sample_loading_surface(namespace, sample_mapping, engine=None, swap=None):
     """Worker adapter for smi_plans: IDs in queue items, resolved Sample in the plan."""
     def load_sample(holder_id: str, sample_id: str, updated: float, max_step_um: float, proposal: str = ''):
-        """Position piezo XYZ on an already-mounted holder; no exchange or sample edits.
+        """Restore piezo and Huber to where a sample was saved, on an already-mounted holder; no exchange or sample edits.
+
+        The stages are stacked, so a position is both: X, Y, Z and the angles of each. A Huber axis or an angle that was
+        not saved stays where it is.
 
         A sample filed under another proposal first makes that one active, for this and later runs.
         ``proposal`` (such as ``pass-123456``) states the one the client checked.
         """
         from smi_plans import SampleStore
-        from smi_plans._core import goto_sample
         from smi_beamline.plans.direct_beam import refuse_sample_move
         yield from refuse_sample_move()
         if sample_mapping.get('schema_version') != 1:
@@ -209,13 +225,14 @@ def sample_loading_surface(namespace, sample_mapping, engine=None, swap=None):
         own = s.md.get('proposal') or ''
         if proposal and proposal != own:
             raise ValueError('The proposal of this sample changed; refresh before loading')
-        p, h = namespace['piezo'], namespace['stage']
-        for a in ('x', 'y', 'z'):
-            target = getattr(pos, 'piezo_' + a)
-            current = float((yield from bps.rd(getattr(p, a))))
+        moves = []
+        for motor, target, name in saved_axes(namespace['piezo'], namespace['stage'], s, pos):
+            current = float((yield from bps.rd(motor)))
             if (target is None or not math.isfinite(target) or not math.isfinite(current)
-                    or abs(target-current) > max_step_um):
-                raise ValueError('Missing or out-of-range piezo target; no move issued')
+                    or (name in ('piezo_x', 'piezo_y', 'piezo_z') and abs(target-current) > max_step_um)):
+                raise ValueError(f'Missing or out-of-range {name} target; no move issued')
+            motor.check_value(target)  # all limits before anything moves
+            moves += [motor, target]
         if own and engine is not None and engine.md.get('data_session') != own:
             errors = []
 
@@ -229,7 +246,6 @@ def sample_loading_surface(namespace, sample_mapping, engine=None, swap=None):
             yield from bps.wait_for([lambda: asyncio.to_thread(switch)])
             if errors:
                 raise errors[0]
-        skip = [p.th, h.x, h.y, h.z, h.theta, h.chi, h.phi]
-        yield from goto_sample(s, piezo_dev=p, hexa_dev=h, skip=skip)
+        yield from bps.mv(*moves)  # both stages together
 
     return {'load_sample': load_sample} if {'piezo', 'stage'} <= namespace.keys() else {}
