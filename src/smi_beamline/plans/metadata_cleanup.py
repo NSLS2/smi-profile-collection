@@ -12,6 +12,7 @@ RE_MD_WHITELIST = frozenset({
     "beamline_sample_environment",
     "cycle",
     "data_session",
+    "data_sessions_authorized",
     "facility",
     "project_name",
     "proposal",

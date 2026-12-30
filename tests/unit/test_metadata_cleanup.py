@@ -16,6 +16,7 @@ def test_whitelist_matches_current_re_md_keys():
         "beamline_sample_environment",
         "cycle",
         "data_session",
+        "data_sessions_authorized",
         "facility",
         "project_name",
         "proposal",

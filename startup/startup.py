@@ -93,6 +93,11 @@ tiled_inserter = BufferingWrapper(tiled_inserter)  # in-process queue
 # Reads use the remote Tiled client below; writes use tiled_inserter and Kafka.
 # Do not construct the unused local Mongo broker: its adapter couples startup to
 # server-side Tiled APIs. Explicitly name the Kafka beamline without broker_name.
+# The Redis keys of the login and proposal are named after these. sync-experiment must use the same
+# (see pixi.toml), so they do not depend on what each host sets.
+os.environ["BEAMLINE_ACRONYM"] = "SMI"
+os.environ["ENDSTATION_ACRONYM"] = ""
+
 nslsii.configure_base(
     _user_ns,
     broker_name=None,
@@ -147,7 +152,9 @@ else:
 _seam.configure(db=db)
 
 plt.rcParams["figure.dpi"] = 200
-assets_path = f"/nsls2/data/smi/proposals/{RE.md['cycle']}/{RE.md['data_session']}/assets/"
+if not RE.md.get("data_session"):  # nobody is logged in, or the records were not copied yet
+    print("\u2717 No proposal is active, so data cannot be taken. Run: pixi run -e terminal sync -p PROPOSAL")
+assets_path = f"/nsls2/data/smi/proposals/{RE.md.get('cycle')}/{RE.md.get('data_session')}/assets/"
 bec.disable_baseline()
 
 if ipython is not None and not IS_QS_WORKER:
@@ -184,7 +191,7 @@ if ipython is not None and not IS_QS_WORKER:
 # second Tiled writer targeting the migration tree and applies the resource/descriptor patches needed
 # for SMI detector documents.  It also sets the Tiled access tag from the current data session.  The
 # optional interactive reader below is skipped in queueserver workers to avoid a Duo-auth hang.
-RE.md["tiled_access_tags"] = [RE.md["data_session"]]
+RE.md["tiled_access_tags"] = [RE.md["data_session"]] if RE.md.get("data_session") else []
 
 
 def patch_descriptor(doc):

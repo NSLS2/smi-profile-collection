@@ -7,13 +7,17 @@ requires-pixi = ">=0.85.0"
 
 [activation.env]
 REDIS_HOST = "xf12id2-smi-redis1.nsls2.bnl.gov"
+# These name the Redis keys of the login and proposal (smi-md-...). sync-experiment, the terminal and
+# the worker must agree, so they are fixed here and in startup.py whatever the host sets.
+BEAMLINE_ACRONYM = "SMI"
+ENDSTATION_ACRONYM = ""
 
 [feature.profile.dependencies]
 bluesky-base = "==1.16.0"
 bluesky-queueserver = "*"
 matplotlib-base = ">=3.10"
 networkx = ">=3.4.2,<4"
-nslsii = ">=0.12.1,<0.13"
+nslsii = ">=0.14.0,<0.15"
 numpy = "*"
 ophyd = ">=1.11.2"
 pyepics = "*"
@@ -86,6 +90,9 @@ numpy = ">2"
 
 
 [feature.terminal.tasks]
+# Log in for one or more proposals of this cycle; the first becomes active. Commissioning proposals
+# can only be authorized alone. Example: pixi run -e terminal sync -p 123456 234567
+sync = "sync-experiment"
 start = "unset SESSION_MANAGER PYTHONPATH && MPLBACKEND=qtagg ipython --profile-dir=."
 # Like `start`, but first SETS the persistent Redis beam_down flag (db=3,
 # 'swaxsstatus:beam_down') so the suspenders are BUILT but NOT enabled -- you can

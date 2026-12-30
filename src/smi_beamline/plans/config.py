@@ -1,5 +1,5 @@
 
-from nslsii.sync_experiment import switch_redis_proposal
+from nslsii.sync_experiment import switch_proposal as _switch_proposal
 from warnings import warn
 from smi_beamline.devices import _context
 RE = _context.get_re()
@@ -48,13 +48,12 @@ def proposal_id(cycle_id, proposal_id, analysis=True,*args, **kwargs):
     proposal_swap(proposal_id)
 
 def proposal_swap(proposal_id):
-    RE.md = switch_redis_proposal(proposal_id, beamline='smi', username=RE.md['username'], redis_ssl= True)
-    
-    # Ensure tiled_access_tags is always a list
-    if tags := RE.md.get('tiled_access_tags'):
-        if isinstance(tags, str):
-            tags = [tags]
-        RE.md['tiled_access_tags'] = tags
+    """Make another proposal of the present login active; new runs go there.
+
+    Only proposals named at login (``sync-experiment -p 123456 234567``) can be chosen. RE.md reads
+    the same Redis records, so it shows the change at once.
+    """
+    _switch_proposal(proposal_id, beamline='smi', username=RE.md.get('username'))
 
 def project_set(project_name):
     RE.md["project_name"] = project_name
