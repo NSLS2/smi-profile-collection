@@ -32,7 +32,7 @@ log = logging.getLogger('bluesky')
 
 STATUS_KEY = 'swaxsstatus:setup'
 IMAGE_KEY = 'swaxsstatus:setup:image:'
-TWO_DAYS = 2 * 24 * 3600
+KEEP_S = 2 * 3600                   # the last picture only, for the setup page; Tiled has them all
 MAX_SAVED = 10
 FEEDBACK_DWELL_S = 3.0              # the dwell of ``shclose`` and of ``restore_optics`` after the feedback goes off
 MIN_FACTOR_BLIND = 1e6              # a setup shot with no earlier shot at this geometry
@@ -62,14 +62,8 @@ def _check_det(det, allow_both=False):
     return det
 
 
-def tiff_image(det):
-    """From the file that the TIFF plugin of a Pilatus wrote."""
-    import tifffile
-    return np.asarray(tifffile.imread(str(det.tiff.full_file_name.get())))
-
-
 def pva_image(det):
-    """From the detector itself, as Phoebus shows it."""
+    """The present frame, as Phoebus shows it. Never from the data files: those are for Tiled, with a login."""
     from p4p.client.thread import Context
     with Context('pva') as context:
         return np.asarray(context.get(det.prefix + 'Pva1:Image', timeout=3))
@@ -84,13 +78,13 @@ def ca_image(det):
     return np.asarray(values).reshape(int(det.stats5.array_size.height.get()), int(det.stats5.array_size.width.get()))
 
 
-SOURCES = (('file', tiff_image), ('detector by PVA', pva_image), ('detector by CA', ca_image))
+SOURCES = (('PVA', pva_image), ('CA', ca_image))
 
 
 def last_image(det, sources=SOURCES, tries=3):
     """The frame that the statistics of the detector describe, from the first source that has it. Else a RuntimeError with the reasons."""
     wanted, why, silent = float(det.stats5.max_value.get()), {}, set()
-    for attempt in range(tries):  # the file and the plugins may be a little later than the statistics
+    for attempt in range(tries):  # the picture may be a little later than the statistics
         for name, read in sources:
             if name in silent:
                 continue
@@ -101,8 +95,7 @@ def last_image(det, sources=SOURCES, tries=3):
                 why[name] = 'an older picture' if image.ndim == 2 else f'an odd shape {image.shape}'
             except Exception as exc:
                 why[name] = f'{type(exc).__name__}: {str(exc)[:120]}'
-                if not isinstance(exc, (FileNotFoundError, ValueError)):  # a file may still come, or be half written
-                    silent.add(name)
+                silent.add(name)
         if attempt < tries - 1:
             time.sleep(0.7)
     raise RuntimeError('; '.join(f'{name}: {reason}' for name, reason in why.items()))
@@ -251,9 +244,9 @@ class BeamSetup:
                 return
             data = np.ascontiguousarray(np.asarray(array).astype('<i4'))
             key = IMAGE_KEY + which
-            self.store.set(key, zlib.compress(data.tobytes(), 3), ex=TWO_DAYS)
+            self.store.set(key, zlib.compress(data.tobytes(), 3), ex=KEEP_S)
             self.store.set(key + ':info', json.dumps(dict(shape=list(data.shape), dtype='<i4', uid=uid, at=self.clock())),
-                           ex=TWO_DAYS)
+                           ex=KEEP_S)
         except Exception as exc:
             log.warning('setup: the image of %s could not be written: %r', which, exc)
 

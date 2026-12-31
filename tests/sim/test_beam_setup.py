@@ -254,7 +254,7 @@ def test_images_reach_redis_and_a_dead_redis_does_not_fail_the_plan():
     assert np.array_equal(np.frombuffer(zlib.decompress(raw), dtype='<i4').reshape(30, 40), picture)
     info = json.loads(t.store.data[bs.IMAGE_KEY + 'saxs:info'])
     assert info['shape'] == [30, 40] and info['dtype'] == '<i4' and info['uid'] == status(t)['last']['saxs']['uid']
-    assert t.store.expires[bs.IMAGE_KEY + 'saxs'] == bs.TWO_DAYS == t.store.expires[bs.IMAGE_KEY + 'saxs:info']
+    assert t.store.expires[bs.IMAGE_KEY + 'saxs'] == bs.KEEP_S == t.store.expires[bs.IMAGE_KEY + 'saxs:info']
     # Redis gone from the first shot on: the image and the status are lost, the plan is not
     t2 = build_setup(arc=20.0)
     t2.store.down = True
@@ -268,20 +268,23 @@ def test_images_reach_redis_and_a_dead_redis_does_not_fail_the_plan():
     assert exc is None and 'could not be read. division by zero' in status(t3)['no_picture']
 
 
-def test_the_picture_comes_from_the_first_source_that_has_this_frame(tmp_path, monkeypatch):
-    import tifffile
+def test_the_picture_comes_from_the_first_source_that_has_this_frame(monkeypatch):
     monkeypatch.setattr(bs.time, 'sleep', lambda s: None)
     t = build_setup()
     now = np.arange(12, dtype='int32').reshape(3, 4)
     t.det.stats5.max_value.put(11.0)
-    tifffile.imwrite(tmp_path / 'a.tif', now)
-    t.det.tiff.full_file_name.put(str(tmp_path / 'a.tif'))
-    assert np.array_equal(bs.last_image(t.det, sources=bs.SOURCES[:1]), now)
-    t.det.tiff.full_file_name.put(str(tmp_path / 'missing.tif'))
-    old, live = ('old', lambda det: now - 1), ('live', lambda det: now)
-    assert bs.last_image(t.det, sources=(bs.SOURCES[0], old, live)) is now
-    with pytest.raises(RuntimeError, match='file: FileNotFoundError.*old: an older picture'):
-        bs.last_image(t.det, sources=(bs.SOURCES[0], old))
+    asked = []
+
+    def dead(det):
+        asked.append(1)
+        raise TimeoutError('no answer')
+    dead, old, live = ('PVA', dead), ('old', lambda det: now - 1), ('live', lambda det: now)
+    assert bs.last_image(t.det, sources=(dead, old, live)) is now
+    asked.clear()
+    with pytest.raises(RuntimeError, match='PVA: TimeoutError: no answer; old: an older picture'):
+        bs.last_image(t.det, sources=(dead, old))
+    assert len(asked) == 1  # one that does not answer is not asked again for this picture
+    assert not any('tiff' in read.__name__ for _, read in bs.SOURCES)  # data files are for Tiled
 
 
 # ------------------------------------------------------------------------------------------------- direct beam
