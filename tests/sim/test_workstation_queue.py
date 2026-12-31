@@ -322,3 +322,75 @@ def test_both_stages_move_together_through_the_queue(group):
     for bad in ({}, {'piezo_x': float('nan')}, {'energy': 1.}, {'piezo_x': True}):
         with pytest.raises(ValueError):
             move(bad)
+
+
+def test_an_alignment_is_kept_with_the_sample_until_its_position_changes(two_proposals):
+    from bluesky import plan_stubs as bps
+    from smi_plans import SampleStore
+    calls, fail = [], []
+
+    def quickalign_gisaxs(angle):
+        calls.append(angle)
+        yield from bps.mv(piezo.y, 7., piezo.th, .3)
+        if fail:
+            raise RuntimeError('no usable feature')
+
+    def back():
+        calls.append('measurement mode')
+        yield from bps.null()
+
+    store = SampleStore({})
+    from smi_plans import Holder, Position, Sample
+    holder, s = Holder(name='bar'), Sample(name='film', nominal=Position(frame='lab', piezo_x=1, piezo_y=2, piezo_z=3))
+    s.holder_id = holder.id
+    store.put_sample(s)
+    holder.sample_ids.append(s.id)
+    store.put_holder(holder)
+    mag = store.magazine()
+    mag.holder_ids.append(holder.id)
+    store._put_magazine(mag)
+    store.set_measurement_holder(holder.id)
+    axis = lambda *names: SimpleNamespace(**{n: Signal(name=n, value=0.) for n in names})
+    piezo, stage = axis('x', 'y', 'z', 'th'), axis('x', 'y', 'z', 'theta', 'chi', 'phi')
+    ns = sample_loading_surface({'piezo': piezo, 'stage': stage}, store.backend, routines=dict(
+        quickalign_gisaxs=quickalign_gisaxs, shclose=back), measurement_mode=back)
+    engine, args = RunEngine({}), (holder.id, s.id, s.updated, 100.)
+    engine(ns['align_sample'](*args, 'quickalign_gisaxs', .15))
+    piezo.y.set(0).wait()
+    piezo.th.set(0).wait()
+    engine(ns['load_sample'](*args))  # the queue item from before still works, and uses the alignment
+    assert calls == [.15] and (piezo.y.get(), piezo.th.get()) == (7, .3)
+
+    fail.append(1)
+    piezo.y.set(50).wait()
+    engine(ns['align_sample'](*args, 'quickalign_gisaxs', .1))  # goes on, at the last good alignment
+    kept = store.backend['aligned:' + s.id]
+    assert calls[-1] == 'measurement mode' and piezo.y.get() == 7 and kept['ok'] is False and 'feature' in kept['problem']
+    with pytest.raises(RuntimeError, match='feature'):
+        engine(ns['align_sample'](*args, 'quickalign_gisaxs', .1, go_on=False))
+    for bad in (('shclose', .1), ('quickalign_gisaxs', 9.)):
+        with pytest.raises(ValueError):
+            engine(ns['align_sample'](*args, *bad))
+
+    s.name = 'renamed'
+    store.put_sample(s)
+    engine(ns['load_sample'](holder.id, s.id, s.updated, 100.))
+    assert piezo.y.get() == 7
+    s.nominal.piezo_x = 2
+    store.put_sample(s)  # a new position: the old alignment is no longer its own
+    engine(ns['load_sample'](holder.id, s.id, s.updated, 100.))
+    assert piezo.y.get() == 2
+    assert [x.id for x in store.list_samples()] == [s.id]
+
+
+@pytest.mark.parametrize('group', ['primary', 'gui'])
+def test_the_queue_accepts_an_alignment(group):
+    def quickalign_gisaxs(angle):
+        yield from ()
+    ns = sample_loading_surface({'piezo': SimpleNamespace(), 'stage': SimpleNamespace()}, {},
+                                routines=dict(quickalign_gisaxs=quickalign_gisaxs), measurement_mode=quickalign_gisaxs)
+    plans, devices, ps, ds = existing_plans_and_devices_from_nspace(nspace=ns)
+    ap, ad = load_allowed_plans_and_devices(existing_plans=plans, existing_devices=devices,
+        path_user_group_permissions=str(Path(__file__).resolve().parents[2] / 'startup/user_group_permissions.yaml'))
+    prepare_plan({'name': 'align_sample', 'item_type': 'plan', 'args': ['h', 's', 1., 100., 'quickalign_gisaxs', .15], 'user_group': group},
+                 plans_in_nspace=ps, devices_in_nspace=ds, allowed_plans=ap, allowed_devices=ad)

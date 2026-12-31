@@ -50,6 +50,7 @@ user_groups:
       # profile acquisition / motion plans -----------------------------------------------------
       - "mv"                             # exposure, sample axes, WAXS arc, energy or attenuation factor
       - "load_sample"                    # resolve a shared bookmark, move piezo XYZ only
+      - "align_sample"                   # the same, then align its surface and keep the result
       - "move_stages"                    # piezo and Huber together, absolute
       - "move_piezo_xy"                  # reviewed on-axis camera preview, X/Y only
       - "move_huber_xy"
@@ -213,6 +214,7 @@ user_groups:
       - "linkam_off"
       - "camera_snapshot"
       - "load_sample"
+      - "align_sample"                   # the same, then align its surface and keep the result
       - "move_stages"                    # piezo and Huber together, absolute
       - "det_exposure_time"              # detector exposure of a quick scan
       - "mv"

@@ -5,6 +5,7 @@ import math
 import time
 
 from bluesky import plan_stubs as bps
+from bluesky.utils import RunEngineControlException
 from bluesky_queueserver import parameter_annotation_decorator
 
 
@@ -222,13 +223,29 @@ def saved_axes(piezo, stage, sample, pos):
     return [f for i, f in enumerate(found) if i < 3 or (f[0] is not None and f[1] is not None)]
 
 
-def sample_loading_surface(namespace, sample_mapping, engine=None, swap=None):
+# Surface alignments that Finch offers, each called with the angle of the reflected beam.
+ALIGNMENTS = ('alignment_gisaxs', 'quickalign_gisaxs', 'alignement_gisaxs_doblestack', 'alignement_gisaxs_hex')
+ALIGNED_AXES = ('piezo_y', 'piezo_th', 'stage_y', 'stage_theta')
+
+
+def place_of(sample):
+    """The numbers of a saved position. Clients compare them the same way."""
+    return {k: v for k, v in sample.runnable_position().to_dict().items() if isinstance(v, (int, float)) and not isinstance(v, bool)}
+
+
+def alignment_of(sample_mapping, sample):
+    """The stored alignment of a sample, unless its position was changed since. Names and notes may change."""
+    found = sample_mapping.get('aligned:' + sample.id) or {}
+    return found if found.get('place') == place_of(sample) else {}
+
+
+def sample_loading_surface(namespace, sample_mapping, engine=None, swap=None, routines=None, measurement_mode=None):
     """Worker adapter for smi_plans: IDs in queue items, resolved Sample in the plan."""
     def load_sample(holder_id: str, sample_id: str, updated: float, max_step_um: float, proposal: str = ''):
         """Restore piezo and Huber to where a sample was saved, on an already-mounted holder; no exchange or sample edits.
 
         The stages are stacked, so a position is both: X, Y, Z and the angles of each. A Huber axis or an angle that was
-        not saved stays where it is.
+        not saved stays where it is. A later ``align_sample`` replaces the height and the incidence angle.
 
         A sample filed under another proposal first makes that one active, for this and later runs.
         ``proposal`` (such as ``pass-123456``) states the one the client checked.
@@ -249,6 +266,9 @@ def sample_loading_surface(namespace, sample_mapping, engine=None, swap=None):
         pos = s.runnable_position()  # refined first, otherwise nominal, just as in goto_sample
         if pos.frame != 'lab' or not math.isfinite(max_step_um) or max_step_um <= 0:
             raise ValueError('Need an absolute lab position and positive piezo travel cap')
+        for name, value in (alignment_of(sample_mapping, s).get('axes') or {}).items():
+            if name in ALIGNED_AXES:
+                setattr(pos, name, value)
         own = s.md.get('proposal') or ''
         if proposal and proposal != own:
             raise ValueError('The proposal of this sample changed; refresh before loading')
@@ -275,4 +295,48 @@ def sample_loading_surface(namespace, sample_mapping, engine=None, swap=None):
                 raise errors[0]
         yield from bps.mv(*moves)  # both stages together
 
-    return {'load_sample': load_sample, **stages_surface(namespace)} if {'piezo', 'stage'} <= namespace.keys() else {}
+    def align_sample(holder_id: str, sample_id: str, updated: float, max_step_um: float, routine: str, angle: float,
+                     proposal: str = '', go_on: bool = True):
+        """Go to a sample as ``load_sample`` does, align its surface to the beam, and keep height and angle with it.
+
+        The result is stored beside the sample, not in it, so queue items made before stay valid; saving a new position
+        discards it. When the alignment fails, the beamstop and the attenuators go back first, then the sample goes back
+        to where it was. With ``go_on`` the queue continues and the stored result says that it failed.
+        """
+        if routine not in routines:
+            raise ValueError(f'Unknown alignment {routine}')
+        if not 0.02 <= angle <= 2:
+            raise ValueError('The angle for the alignment must be between 0.02 and 2 degrees')
+        load = (holder_id, sample_id, updated, max_step_um, proposal)
+        yield from load_sample(*load)
+        from smi_plans import SampleStore
+        s = SampleStore(sample_mapping).get_sample(sample_id)
+        before = alignment_of(sample_mapping, s)
+        result = dict(place=place_of(s), routine=routine, angle=angle)
+        try:
+            yield from routines[routine](angle)
+        except RunEngineControlException:
+            raise  # stopped by somebody, who looks at the beamline next
+        except Exception as exc:
+            yield from measurement_mode()  # must work, or the direct beam could reach the detector
+            sample_mapping['aligned:' + sample_id] = dict(result, ok=False, axes=before.get('axes'), at=time.time(),
+                                                          problem=(str(exc) or type(exc).__name__)[:300])
+            yield from load_sample(*load)
+            if not go_on:
+                raise
+            print(f'Alignment failed, measuring at the saved position: {exc}')
+            return
+        axes = {}
+        for name in ALIGNED_AXES:
+            stack, axis = name.split('_')
+            device = namespace[stack]
+            motor = getattr(device, axis + '_real', None) or getattr(device, axis, None)
+            if motor is not None:
+                axes[name] = float((yield from bps.rd(motor)))
+        sample_mapping['aligned:' + sample_id] = dict(result, ok=True, axes=axes, at=time.time())
+
+    if not {'piezo', 'stage'} <= namespace.keys():
+        return {}
+    # Without the way back to measuring, a failed alignment would leave the beamstop out.
+    routines = {name: plan for name, plan in (routines or {}).items() if name in ALIGNMENTS and measurement_mode}
+    return {'load_sample': load_sample, **({'align_sample': align_sample} if routines else {}), **stages_surface(namespace)}
