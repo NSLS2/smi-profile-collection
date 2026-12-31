@@ -476,7 +476,7 @@ def refusing(always=False, required=False, first=None):
     yield from bps.null()
 
 
-def test_an_alignment_belongs_to_one_mounting_and_can_heat_first():
+def test_an_alignment_lasts_until_a_new_one_is_asked_for_and_can_heat_first():
     from bluesky import plan_stubs as bps
     order = []
 
@@ -493,9 +493,48 @@ def test_an_alignment_belongs_to_one_mounting_and_can_heat_first():
     assert order == [(60., 5.), 'align'] and t.waxs.get() == 15
     kept = t.store.backend['aligned:' + t.s.id]['axes']
     assert kept == dict(piezo_y=7)  # only what moved
-    t.store.backend[f'mounted_at:{t.holder.id}'] = time.time() + 1
+    t.store.set_measurement_holder(None)
+    t.store.set_measurement_holder(t.holder.id)  # off and on again: the mount is kinematic
     engine(t.ns['load_sample'](*t.args[:4]))
-    assert t.piezo.y.get() == 2
+    assert t.piezo.y.get() == 7
+    for key in (t.holder.id, t.s.id):
+        t.store.backend['align_again:' + key] = time.time() + 1
+        engine(t.ns['load_sample'](*t.args[:4]))
+        assert t.piezo.y.get() == 2
+        del t.store.backend['align_again:' + key]
+
+
+def test_a_film_that_cannot_be_aligned_is_left_out_and_its_scans_are_named():
+    from bluesky import plan_stubs as bps, plans as bp
+    from ophyd.sim import det, motor
+    fail, took = [1], []
+
+    def plan(piezo, waxs, factor, out):
+        yield from bp.rel_scan([det], motor, -1, 1, 3)
+        if fail:
+            raise RuntimeError('no usable feature')
+
+    def acquire_from_spec(spec):
+        """First line.
+
+        More."""
+        took.append(spec['name'])
+        yield from bps.null()
+    t = aligning(plan, acquire=acquire_from_spec)
+    engine, film = RunEngine({}), dict(name='film', if_aligned=True, md=dict(sample_id=t.s.id))
+    measure = t.ns['acquire_from_spec']
+    assert measure.__doc__.startswith('First line. Skips with ``if_aligned``.\n') and 'More.' in measure.__doc__
+    engine(measure(film))
+    engine(t.ns['align_sample'](*t.args))
+    engine(measure(film))
+    assert not took  # never aligned, then failed: its angle is unknown
+    kept = t.store.backend['aligned:' + t.s.id]
+    assert kept['ok'] is False and kept['runs'][0]['motors'] == ['motor'] and kept['runs'][0]['uid']
+    engine(measure(dict(film, if_aligned=False)))
+    fail.clear()
+    engine(t.ns['align_sample'](*t.args))
+    engine(measure(film))
+    assert took == ['film', 'film']
 
 
 @pytest.mark.parametrize('group', ['primary', 'gui'])

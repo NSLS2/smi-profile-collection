@@ -316,7 +316,8 @@ if IS_QS_WORKER:
 
     globals().update(_sample_loading_surface(
         _devices_ns, samplestore, RE, _proposal_swap, routines=vars(_alignment),
-        recover=_alignment.smi.recoverMeasurement, heat=_heat_linkam if 'LThermal' in globals() else None))
+        recover=_alignment.smi.recoverMeasurement, heat=_heat_linkam if 'LThermal' in globals() else None,
+        acquire=globals().get('acquire_from_spec')))
     from smi_beamline.plans.restore_optics import (
         restore_optics_surface as _restore_optics_surface, snapshot_functions as _snapshot_functions)
     globals().update(_restore_optics_surface(_devices_ns, mdsave))

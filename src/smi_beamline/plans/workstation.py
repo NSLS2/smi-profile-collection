@@ -2,6 +2,7 @@
 
 import asyncio
 import copy
+import functools
 import math
 import time
 
@@ -236,13 +237,37 @@ def place_of(sample):
 
 
 def alignment_of(sample_mapping, sample):
-    """The stored alignment of a sample, unless its position was changed or its bar was put on the stage again since."""
+    """The stored alignment of a sample, unless its position was changed or somebody asked for a new one since.
+
+    Taking a bar off and putting it back keeps it: the holders sit on a kinematic mount.
+    """
     found = sample_mapping.get('aligned:' + sample.id) or {}
-    mounted = sample_mapping.get(f'mounted_at:{sample.holder_id}') or 0  # written by clients
-    return found if found.get('place') == place_of(sample) and (found.get('at') or 0) >= mounted else {}
+    asked = max(sample_mapping.get(f'align_again:{key}') or 0 for key in (sample.holder_id, sample.id))  # written by clients
+    return found if found.get('place') == place_of(sample) and (found.get('at') or 0) >= asked else {}
 
 
-def sample_loading_surface(namespace, sample_mapping, engine=None, swap=None, routines=None, recover=None, heat=None):
+def only_if_aligned(acquire, sample_mapping):
+    """``acquire_from_spec`` that skips a sample whose surface could not be aligned, when the spec says ``if_aligned``.
+
+    Its incidence angle would be unknown. The step ends normally without a run, so the queue goes on.
+    """
+    @functools.wraps(acquire)
+    def acquire_from_spec(spec):
+        if spec.get('if_aligned'):
+            from smi_plans import SampleStore
+            sample = SampleStore(sample_mapping).get_sample((spec.get('md') or {}).get('sample_id'))
+            if not alignment_of(sample_mapping, sample).get('ok'):
+                print(f'Not measured: the surface of {sample.name} is not aligned')
+                yield from bps.null()
+                return
+        return (yield from acquire(spec))
+    first, *rest = (acquire.__doc__ or '').split('\n')
+    # Clients see only the first line, and look there for what a worker can do.
+    acquire_from_spec.__doc__ = '\n'.join([f'{first} Skips with ``if_aligned``.', *rest])
+    return acquire_from_spec
+
+
+def sample_loading_surface(namespace, sample_mapping, engine=None, swap=None, routines=None, recover=None, heat=None, acquire=None):
     """Worker adapter for smi_plans: IDs in queue items, resolved Sample in the plan."""
     def load_sample(holder_id: str, sample_id: str, updated: float, max_step_um: float, proposal: str = ''):
         """Restore piezo and Huber to where a sample was saved, on an already-mounted holder; no exchange or sample edits.
@@ -321,10 +346,11 @@ def sample_loading_surface(namespace, sample_mapping, engine=None, swap=None, ro
         """Go to a sample as ``load_sample`` does, align its surface to the beam, and keep height and angle with it.
 
         The result is stored beside the sample, not in it, so queue items made before stay valid; saving a new position
-        or putting the bar on the stage again discards it. However the alignment ends, also when somebody stops it, the
+        or asking for a new alignment discards it. However the alignment ends, also when somebody stops it, the
         beamstop goes back in and the attenuation and, with ``keep_arc``, the WAXS arc return to what they were. After a
-        failure the sample goes back to where it was; a stopped one runs again when the queue starts; with ``go_on`` the queue continues and the stored result says that
-        it failed. With ``temperature`` (C) the heating stage goes there first and waits ``soak`` seconds.
+        failure the sample goes back to where it was; a stopped one runs again when the queue starts. With ``go_on`` the
+        queue continues after a failure, the stored result names its scans, and scans with ``if_aligned`` leave the
+        sample out. With ``temperature`` (C) the heating stage goes there first and waits ``soak`` seconds.
         """
         if routine not in routines:
             raise ValueError(f'Unknown alignment {routine}')
@@ -342,6 +368,8 @@ def sample_loading_surface(namespace, sample_mapping, engine=None, swap=None, ro
         factor = attenuation.read_state()['attenuation_factor'] if attenuation is not None else 1
         arc = here(waxs.arc) if waxs is not None else None
 
+        runs = []
+
         def arm():
             # With its beamstop. It may not stand between 10 and 14 degrees, so from there it does not return.
             if keep_arc and arc is not None and not 10 <= arc <= 14 and abs(here(waxs.arc) - arc) > .01:
@@ -352,12 +380,16 @@ def sample_loading_surface(namespace, sample_mapping, engine=None, swap=None, ro
             if factor > 1.001:
                 yield from bps.mv(attenuation, factor)
 
+        def note(name, doc):
+            runs.append(dict(uid=doc['uid'], scan_id=doc.get('scan_id'), motors=list(doc.get('motors') or [])))
+
         def failed(problem):
-            sample_mapping['aligned:' + sample_id] = dict(result, ok=False, axes=before.get('axes'), at=time.time(), problem=problem[:300])
+            sample_mapping['aligned:' + sample_id] = dict(result, ok=False, axes=before.get('axes'), at=time.time(), problem=problem[:300], runs=runs)
 
         try:
             yield from bpp.finalize_wrapper(
-                bpp.inject_md_wrapper(routines[routine](angle), dict(purpose='alignment', sample_id=sample_id, holder_id=holder_id)), back)
+                bpp.subs_wrapper(bpp.inject_md_wrapper(routines[routine](angle), dict(purpose='alignment', sample_id=sample_id, holder_id=holder_id)),
+                                 {'start': [note]}), back)
         except RequestStop as exc:
             # A stopped plan counts as done, and the next one would measure this sample half aligned.
             failed('stopped')
@@ -371,14 +403,15 @@ def sample_loading_surface(namespace, sample_mapping, engine=None, swap=None, ro
             yield from load_sample(*load)
             if not go_on:
                 raise
-            print(f'Alignment failed, measuring at the saved position: {exc}')
+            print(f'The alignment of {s.name} failed: {exc}')
             return
         # Only what the alignment moved, so that other axes keep following the saved position.
         moved = {k: v for k, v in real_axes().items() if abs(v - start[k]) > (.01 if k == 'piezo_y' else 1e-4)}
-        sample_mapping['aligned:' + sample_id] = dict(result, ok=True, axes={**(before.get('axes') or {}), **moved}, at=time.time())
+        sample_mapping['aligned:' + sample_id] = dict(result, ok=True, axes={**(before.get('axes') or {}), **moved}, at=time.time(), runs=runs)
 
     if not {'piezo', 'stage'} <= namespace.keys():
         return {}
     # Without the way back to measuring, a failed alignment would leave the beamstop out.
     routines = {name: plan for name, plan in (routines or {}).items() if name in ALIGNMENTS and recover}
-    return {'load_sample': load_sample, **({'align_sample': align_sample} if routines else {}), **stages_surface(namespace)}
+    aligned = {'align_sample': align_sample, **({'acquire_from_spec': only_if_aligned(acquire, sample_mapping)} if acquire else {})}
+    return {'load_sample': load_sample, **(aligned if routines else {}), **stages_surface(namespace)}
