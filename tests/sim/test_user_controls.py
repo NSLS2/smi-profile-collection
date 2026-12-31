@@ -168,3 +168,42 @@ def test_function_permissions():
         assert allowed(name, 'gui') and allowed(name, 'primary')
     for name in ('proposal_swap', 'chamber_clear', 'turn_off_suspenders'):
         assert not allowed(name, 'gui')
+
+
+def test_a_plan_waits_until_somebody_presses_go():
+    import threading
+    import time
+    from bluesky import RunEngine
+    from bluesky.utils import RunEngineInterrupted
+    from smi_beamline.plans.user_controls import go_signal
+    t, engine = go_signal(), RunEngine({}, context_managers=[])
+    with pytest.raises(RuntimeError, match='Nothing is waiting'):
+        t['go_now']()
+    begun = time.monotonic()
+    threading.Timer(.4, t['go_now']).start()
+    engine(t['wait_for_go']('Start the pump'))
+    assert .3 < time.monotonic() - begun < 3
+    threading.Timer(.3, engine.request_pause).start()
+    with pytest.raises(RunEngineInterrupted):
+        engine(t['wait_for_go']())
+    with pytest.raises(RuntimeError, match='waits again'):
+        engine.stop()
+    with pytest.raises(RuntimeError, match='Nothing is waiting'):
+        t['go_now']()
+
+
+def test_the_lakeshore_is_set_in_kelvin_and_refused_without_a_sensor():
+    from bluesky import RunEngine
+    from ophyd.sim import make_fake_device
+    from smi_beamline.devices.electrometers import new_LakeShore
+    from smi_beamline.plans.user_controls import lakeshore_plans
+    ls = make_fake_device(new_LakeShore)('ls', name='ls')
+    plans, engine = lakeshore_plans(dict(ls=ls)), RunEngine({})
+    ls.input_A_celsius.sim_put(-273.15)
+    with pytest.raises(ValueError, match='sensor'):
+        engine(plans['lakeshore_set'](60.))
+    ls.input_A_celsius.sim_put(25.)
+    engine(plans['lakeshore_set'](60.))
+    assert ls.output1.temp_set_point.get() == pytest.approx(333.15) and ls.output1.status.get() == 3
+    engine(plans['lakeshore_off']())
+    assert ls.output1.status.get() == 0 and lakeshore_plans({}) == {}

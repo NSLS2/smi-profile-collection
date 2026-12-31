@@ -51,6 +51,7 @@ user_groups:
       - "mv"                             # exposure, sample axes, WAXS arc, energy or attenuation factor
       - "load_sample"                    # resolve a shared bookmark, move piezo XYZ only
       - "align_sample"                   # the same, then align its surface and keep the result
+      - "align_samples"                  # several films, the beamstop out until the last
       - "move_stages"                    # piezo and Huber together, absolute
       - "move_piezo_xy"                  # reviewed on-axis camera preview, X/Y only
       - "move_huber_xy"
@@ -77,6 +78,9 @@ user_groups:
       - "start_vent"
       - "linkam_set"                     # user_controls.py: setpoint, ramp rate, heat on
       - "linkam_off"
+      - "lakeshore_set"
+      - "lakeshore_off"
+      - "wait_for_go"                    # until somebody presses Go
       - "camera_snapshot"                # user_controls.py: one picture from each sample camera
       - ":^startWAXS$"
       - ":^restartWAXS$"
@@ -186,6 +190,7 @@ user_groups:
       - "snapshot_remove"
       - "shutter_close_now"              # call both with run_in_background=True
       - "shutter_open_now"
+      - "go_now"                         # ends wait_for_go
       - "direct_beam_open"               # staff: hold the fast shutter open, at most 30 min
       - "direct_beam_renew"
       - "direct_beam_close"
@@ -212,9 +217,13 @@ user_groups:
       - "start_vent"
       - "linkam_set"
       - "linkam_off"
+      - "lakeshore_set"
+      - "lakeshore_off"
+      - "wait_for_go"                    # until somebody presses Go
       - "camera_snapshot"
       - "load_sample"
       - "align_sample"                   # the same, then align its surface and keep the result
+      - "align_samples"                  # several films, the beamstop out until the last
       - "move_stages"                    # piezo and Huber together, absolute
       - "det_exposure_time"              # detector exposure of a quick scan
       - "mv"
@@ -240,6 +249,7 @@ user_groups:
       - "chamber_status"
       - "shutter_close_now"
       - "shutter_open_now"
+      - "go_now"                         # ends wait_for_go
       - "direct_beam_open"               # staff: hold the fast shutter open, at most 30 min
       - "direct_beam_renew"
       - "direct_beam_close"

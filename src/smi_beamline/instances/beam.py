@@ -239,6 +239,8 @@ class SMI_Beamline(Beamline): # used in alignment
 
         self.update_md()
 
+    aligning_several = False
+
     def modeAlignment(self, technique="gisaxs"):
         """
         Set the beamline for alignement: move the beamstop out and insert the attenuators
@@ -273,6 +275,8 @@ class SMI_Beamline(Beamline): # used in alignment
         method="transmission" for the lower direct-beam-only preset.
         Both presets must be verified under attenuation for the geometry in use.
         """
+        if self.aligning_several:  # the next film follows; ``align_samples`` goes back to measuring at its end
+            return
         waxs_y = SMIBeam.waxs_bs_y_target(method)
         # Move beamstop back into position
         yield from pil2M.restore_beamstop()

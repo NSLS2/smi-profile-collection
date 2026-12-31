@@ -4,9 +4,11 @@ Each surface uses only devices the factory loaded; a missing device leaves its c
 """
 
 import math
+import threading
 import time
 
 from bluesky import plan_stubs as bps
+from bluesky.utils import RequestStop
 
 
 def shutter_functions(namespace, RE):
@@ -77,6 +79,56 @@ def linkam_plans(namespace):
     return dict(linkam_set=linkam_set, linkam_off=linkam_off)
 
 
+def lakeshore_plans(namespace):
+    """The same for the Lakeshore stage, whose ramp is set at the controller."""
+    lakeshore = namespace.get('ls')
+    if lakeshore is None:
+        return {}
+
+    def lakeshore_set(temperature: float):
+        """Heat or cool the Lakeshore stage to ``temperature`` (C). Does not wait for it."""
+        if not math.isfinite(temperature):
+            raise ValueError('Expected a finite temperature')
+        now = yield from bps.rd(lakeshore.input_A_celsius)
+        if not -273 < float(now) < 1000:
+            raise ValueError('The Lakeshore does not report a temperature. Check that its sensor is connected')
+        yield from lakeshore.output1.mv_temp(temperature + 273.15)
+        yield from bps.mv(lakeshore.output1.status, 1 if temperature < 50 else 3)
+
+    def lakeshore_off():
+        """Turn the output of the Lakeshore stage off."""
+        yield from lakeshore.output1.turn_off()
+
+    return dict(lakeshore_set=lakeshore_set, lakeshore_off=lakeshore_off)
+
+
+def go_signal():
+    """A plan that waits for somebody, and the function that lets it go on."""
+    pressed, waiting = threading.Event(), threading.Event()
+
+    def wait_for_go(message: str = ''):
+        """Wait until somebody presses Go, such as after starting their own equipment. ``message`` says what for."""
+        pressed.clear()
+        waiting.set()
+        try:
+            while not pressed.is_set():
+                yield from bps.sleep(.1)  # can be paused and stopped
+        except RequestStop as exc:
+            # A stopped plan counts as done, and the next one would start without the Go.
+            raise RuntimeError('Stopped while waiting for Go. It waits again when the queue starts') from exc
+        finally:
+            waiting.clear()
+
+    def go_now():
+        """Let ``wait_for_go`` go on. Call it with run_in_background=True."""
+        if not waiting.is_set():
+            raise RuntimeError('Nothing is waiting for Go')
+        pressed.set()
+        return 'go'
+
+    return dict(wait_for_go=wait_for_go, go_now=go_now)
+
+
 def snapshot_plan(namespace):
     """One recorded picture from each sample camera."""
     cameras = [namespace[name] for name in ('OAV_writing', 'OAV2_writing') if namespace.get(name) is not None]
@@ -92,4 +144,5 @@ def snapshot_plan(namespace):
 
 
 def user_controls_surface(namespace, RE):
-    return {**shutter_functions(namespace, RE), **linkam_plans(namespace), **snapshot_plan(namespace)}
+    return {**shutter_functions(namespace, RE), **linkam_plans(namespace), **lakeshore_plans(namespace), **go_signal(),
+            **snapshot_plan(namespace)}

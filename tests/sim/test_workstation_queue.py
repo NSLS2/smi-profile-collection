@@ -344,7 +344,7 @@ def test_an_alignment_is_kept_with_the_sample_until_its_position_changes(two_pro
             beamstop.clear()
         yield from bps.null()
 
-    def heating(t, soak):
+    def heating(t, soak, heater):
         heated.append((t, soak))
         yield from bps.null()
 
@@ -484,7 +484,7 @@ def test_an_alignment_lasts_until_a_new_one_is_asked_for_and_can_heat_first():
         order.append('align')
         yield from bps.mv(piezo.y, 7., waxs, 15.)
 
-    def heat(temperature, soak):
+    def heat(temperature, soak, heater):
         order.append((temperature, soak))
         yield from bps.null()
     t = aligning(plan, heat=heat)
@@ -548,3 +548,50 @@ def test_the_queue_accepts_an_alignment(group):
         path_user_group_permissions=str(Path(__file__).resolve().parents[2] / 'startup/user_group_permissions.yaml'))
     prepare_plan({'name': 'align_sample', 'item_type': 'plan', 'args': ['h', 's', 1., 100., 'quickalign_gisaxs', .15], 'user_group': group},
                  plans_in_nspace=ps, devices_in_nspace=ds, allowed_plans=ap, allowed_devices=ad)
+
+
+def test_several_films_in_one_go_with_the_beamstop_out_between_them():
+    from bluesky import plan_stubs as bps
+    from bluesky.utils import RunEngineInterrupted
+    from smi_plans import Position, Sample
+    stays, seen, bad, pause = [], [], ['b'], ['c']
+
+    def plan(piezo, waxs, factor, out):
+        name = {1.: 'a', 11.: 'b', 21.: 'c'}[piezo.x.get()]
+        seen.append((name, bool(out), stays[-1]))
+        out.append(1)
+        yield from bps.mv(factor, 1e6, piezo.y, 7.)
+        if name in pause:
+            pause.clear()
+            yield from bps.pause()
+        if name in bad:
+            raise RuntimeError('no usable feature')
+    t = aligning(plan, stay=stays.append)
+    films = [t.s]
+    for name, x in (('b', 11), ('c', 21)):
+        s = Sample(name=name, holder_id=t.holder.id, nominal=Position(frame='lab', piezo_x=x, piezo_y=2, piezo_z=3))
+        t.store.put_sample(s)
+        t.holder.sample_ids.append(s.id)
+        films.append(s)
+    t.store.put_holder(t.holder)
+    films = [[s.id, t.store.get_sample(s.id).updated, ''] for s in films]
+    args, engine = (t.holder.id, films, 100., 'quickalign_gisaxs', .15), RunEngine({})
+    kept = lambda k: t.store.backend['aligned:' + films[k][0]]
+    with pytest.raises(RunEngineInterrupted):
+        engine(t.ns['align_samples'](*args))
+    with pytest.raises(RuntimeError, match='runs again'):
+        engine.stop()
+    assert seen == [('a', False, True), ('b', True, True), ('c', True, True)]  # out from the first to the last
+    assert not t.out and t.factor.get() == 12.5 and stays[-1] is False
+    assert [kept(k)['ok'] for k in range(3)] == [True, False, False] and kept(2)['problem'] == 'stopped'
+    seen.clear()
+    bad.clear()
+    engine(t.ns['align_samples'](*args))
+    assert [n for n, *_ in seen] == ['b', 'c'] and all(kept(k)['ok'] for k in range(3)) and not t.out
+    seen.clear()
+    engine(t.ns['align_samples'](*args))  # asked again: all of them
+    assert len(seen) == 3
+    seen.clear()
+    with pytest.raises(ValueError, match='changed'):
+        engine(t.ns['align_samples'](t.holder.id, [films[0], [films[1][0], 1., '']], *args[2:]))
+    assert not seen and not t.out

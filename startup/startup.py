@@ -307,17 +307,26 @@ if IS_QS_WORKER:
     from smi_beamline.plans.config import proposal_swap as _proposal_swap
     from smi_beamline.plans import alignment as _alignment
 
-    def _heat_linkam(temperature, soak):
-        from smi_plans.technique_C_temperature import goto_temperature, linkam_heater
-        yield from goto_temperature(linkam_heater(), temperature, soak=soak)
-        now = float(LThermal.temperature())
+    def _heat(temperature, soak, heater='linkam'):
+        from smi_plans.technique_C_temperature import goto_temperature, lakeshore_heater, linkam_heater
+        if heater not in ('linkam', 'lakeshore'):
+            raise ValueError(f"Unknown heater {heater}")
+        stage = lakeshore_heater() if heater == 'lakeshore' else linkam_heater()
+        yield from goto_temperature(stage, temperature, soak=soak)
+        now = float(stage.readback.get())
         if not abs(now - temperature) <= 5:  # also when it reports nothing
             raise RuntimeError(f"The heating stage is at {now:g} C instead of {temperature:g} C, so nothing is aligned or measured")
 
+    def _known_beamstop():
+        state = _alignment.smi.beamstopState()
+        if state not in ('rod', 'pin', 'rod_removed', 'pin_removed'):
+            raise RuntimeError(f"The SAXS beamstop is neither in nor out ({state}). Check it by hand")
+
     globals().update(_sample_loading_surface(
         _devices_ns, samplestore, RE, _proposal_swap, routines=vars(_alignment),
-        recover=_alignment.smi.recoverMeasurement, heat=_heat_linkam if 'LThermal' in globals() else None,
-        acquire=globals().get('acquire_from_spec')))
+        recover=_alignment.smi.recoverMeasurement, heat=_heat if 'LThermal' in globals() or 'ls' in globals() else None,
+        acquire=globals().get('acquire_from_spec'), known=_known_beamstop,
+        stay=lambda on: setattr(_alignment.smi, 'aligning_several', on)))
     from smi_beamline.plans.restore_optics import (
         restore_optics_surface as _restore_optics_surface, snapshot_functions as _snapshot_functions)
     globals().update(_restore_optics_surface(_devices_ns, mdsave))
