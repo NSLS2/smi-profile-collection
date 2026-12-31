@@ -365,7 +365,8 @@ def scan_name_preprocessor(
             return None, None
 
         if cmd == "read" and state["in_primary"]:
-            state["seen_keys"].update(_describe_keys(msg.obj))
+            for dev in (msg.obj, *msg.args):  # bluesky 1.15 and later read several devices in one message
+                state["seen_keys"].update(_describe_keys(dev))
             return None, None
 
         if cmd == "drop" and state["in_primary"]:
