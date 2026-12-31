@@ -310,6 +310,9 @@ if IS_QS_WORKER:
     def _heat_linkam(temperature, soak):
         from smi_plans.technique_C_temperature import goto_temperature, linkam_heater
         yield from goto_temperature(linkam_heater(), temperature, soak=soak)
+        now = float(LThermal.temperature())
+        if not abs(now - temperature) <= 5:  # also when it reports nothing
+            raise RuntimeError(f"The heating stage is at {now:g} C instead of {temperature:g} C, so nothing is aligned or measured")
 
     globals().update(_sample_loading_surface(
         _devices_ns, samplestore, RE, _proposal_swap, routines=vars(_alignment),

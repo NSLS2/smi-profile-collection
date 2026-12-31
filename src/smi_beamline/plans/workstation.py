@@ -6,7 +6,7 @@ import math
 import time
 
 from bluesky import plan_stubs as bps, preprocessors as bpp
-from bluesky.utils import FailedPause, RunEngineControlException
+from bluesky.utils import FailedPause, RequestStop, RunEngineControlException
 from bluesky_queueserver import parameter_annotation_decorator
 
 
@@ -258,8 +258,6 @@ def sample_loading_surface(namespace, sample_mapping, engine=None, swap=None, ro
         yield from refuse_sample_move()
         if sample_mapping.get('schema_version') != 1:
             raise ValueError('Uninitialized or unsupported shared sample store')
-        if recover is not None:
-            yield from recover()  # an alignment that was cut off may have left the beamstop out
         store = SampleStore(sample_mapping)
         mag = store.magazine()
         if mag.measurement_holder_id != holder_id or holder_id not in mag.holder_ids:
@@ -277,6 +275,8 @@ def sample_loading_surface(namespace, sample_mapping, engine=None, swap=None, ro
         own = s.md.get('proposal') or ''
         if proposal and proposal != own:
             raise ValueError('The proposal of this sample changed; refresh before loading')
+        if recover is not None:
+            yield from recover()  # an alignment that was cut off may have left the beamstop out
         moves = []
         for motor, target, name in saved_axes(namespace['piezo'], namespace['stage'], s, pos):
             current = float((yield from bps.rd(motor)))
@@ -301,11 +301,20 @@ def sample_loading_surface(namespace, sample_mapping, engine=None, swap=None, ro
         yield from bps.mv(*moves)  # both stages together
         return s
 
-    def read_real(name):
-        stack, axis = name.split('_')
-        device = namespace.get(stack)
-        motor = getattr(device, axis + '_real', None) or getattr(device, axis, None)
-        return None if motor is None else float((yield from bps.rd(motor)))
+    def here(motor):
+        """Where a motor is, read directly: a read by message answers 0 when the ring is lost at that moment."""
+        position = getattr(motor, 'position', None)
+        return float(motor.get() if position is None else position)
+
+    def real_axes():
+        found = {}
+        for name in ALIGNED_AXES:
+            stack, axis = name.split('_')
+            device = namespace.get(stack)
+            motor = getattr(device, axis + '_real', None) or getattr(device, axis, None)
+            if motor is not None:
+                found[name] = here(motor)
+        return found
 
     def align_sample(holder_id: str, sample_id: str, updated: float, max_step_um: float, routine: str, angle: float,
                      proposal: str = '', go_on: bool = True, keep_arc: bool = True, temperature: float = None, soak: float = 0.):
@@ -314,7 +323,7 @@ def sample_loading_surface(namespace, sample_mapping, engine=None, swap=None, ro
         The result is stored beside the sample, not in it, so queue items made before stay valid; saving a new position
         or putting the bar on the stage again discards it. However the alignment ends, also when somebody stops it, the
         beamstop goes back in and the attenuation and, with ``keep_arc``, the WAXS arc return to what they were. After a
-        failure the sample goes back to where it was; with ``go_on`` the queue continues and the stored result says that
+        failure the sample goes back to where it was; a stopped one runs again when the queue starts; with ``go_on`` the queue continues and the stored result says that
         it failed. With ``temperature`` (C) the heating stage goes there first and waits ``soak`` seconds.
         """
         if routine not in routines:
@@ -325,40 +334,48 @@ def sample_loading_surface(namespace, sample_mapping, engine=None, swap=None, ro
             raise ValueError('No heating stage is available')
         load = (holder_id, sample_id, updated, max_step_um, proposal)
         s = yield from load_sample(*load)
+        yield from recover(required=True)  # nothing starts unless the beamstop is known to be in
         if temperature is not None:
             yield from heat(temperature, soak)
         before, result = alignment_of(sample_mapping, s), dict(place=place_of(s), routine=routine, angle=angle)
-        attenuation, waxs = namespace.get('attenuation'), namespace.get('waxs')
+        attenuation, waxs, start = namespace.get('attenuation'), namespace.get('waxs'), real_axes()
         factor = attenuation.read_state()['attenuation_factor'] if attenuation is not None else 1
-        arc = float((yield from bps.rd(waxs.arc))) if waxs is not None else None
+        arc = here(waxs.arc) if waxs is not None else None
+
+        def arm():
+            # With its beamstop. It may not stand between 10 and 14 degrees, so from there it does not return.
+            if keep_arc and arc is not None and not 10 <= arc <= 14 and abs(here(waxs.arc) - arc) > .01:
+                yield from bps.mv(waxs, arc)
 
         def back():
-            yield from recover(always=True)  # the beamstop first
+            yield from recover(always=True, first=arm)
             if factor > 1.001:
                 yield from bps.mv(attenuation, factor)
-            if keep_arc and arc is not None and abs(float((yield from bps.rd(waxs.arc))) - arc) > .01:
-                yield from bps.mv(waxs, arc)  # with its beamstop
+
+        def failed(problem):
+            sample_mapping['aligned:' + sample_id] = dict(result, ok=False, axes=before.get('axes'), at=time.time(), problem=problem[:300])
 
         try:
             yield from bpp.finalize_wrapper(
                 bpp.inject_md_wrapper(routines[routine](angle), dict(purpose='alignment', sample_id=sample_id, holder_id=holder_id)), back)
+        except RequestStop as exc:
+            # A stopped plan counts as done, and the next one would measure this sample half aligned.
+            failed('stopped')
+            raise RuntimeError('The alignment was stopped. It runs again when the queue starts') from exc
         except (RunEngineControlException, FailedPause):
-            raise  # stopped by somebody, who looks at the beamline next
+            failed('stopped')
+            raise
         except Exception as exc:
-            yield from recover()  # does nothing if all went back, and stops the queue if the beamstop cannot
-            sample_mapping['aligned:' + sample_id] = dict(result, ok=False, axes=before.get('axes'), at=time.time(),
-                                                          problem=(str(exc) or type(exc).__name__)[:300])
+            yield from recover(required=True)  # stops the queue if the beamstop is not back
+            failed(str(exc) or type(exc).__name__)
             yield from load_sample(*load)
             if not go_on:
                 raise
             print(f'Alignment failed, measuring at the saved position: {exc}')
             return
-        axes = {}
-        for name in ALIGNED_AXES:
-            value = yield from read_real(name)
-            if value is not None:
-                axes[name] = value
-        sample_mapping['aligned:' + sample_id] = dict(result, ok=True, axes=axes, at=time.time())
+        # Only what the alignment moved, so that other axes keep following the saved position.
+        moved = {k: v for k, v in real_axes().items() if abs(v - start[k]) > (.01 if k == 'piezo_y' else 1e-4)}
+        sample_mapping['aligned:' + sample_id] = dict(result, ok=True, axes={**(before.get('axes') or {}), **moved}, at=time.time())
 
     if not {'piezo', 'stage'} <= namespace.keys():
         return {}

@@ -281,22 +281,37 @@ class SMI_Beamline(Beamline): # used in alignment
         # Remove attenuators
         yield from SMIBeam().insertFoils("Measurement")
 
-    def recoverMeasurement(self, always=False):
+    def beamstopState(self):
+        """'rod' or 'pin' when that beamstop is where it belongs, else what is wrong. Read directly, never by a message
+        that a suspension could answer with 0."""
+        state = str(pil2M.active_beamstop.get())
+        axis = {"rod": (pil2M.beamstop.x_rod, pil2M.rod_offset_x_mm), "pin": (pil2M.beamstop.x_pin, pil2M.pd_offset_x_mm)}.get(state)
+        if axis is not None and not abs(axis[0].position - float(axis[1].get())) < 0.3:
+            return f"{state} is at {axis[0].position:.2f} mm instead of {float(axis[1].get()):.2f} mm"
+        return state
+
+    def recoverMeasurement(self, always=False, required=False, first=None):
         """Beamstop in, then attenuators out, from wherever an alignment ended or was cut off.
 
         Unlike modeMeasurement it also works when the beamstop was not removed yet. Without ``always`` it does nothing
-        unless the beamstop is out. A beamstop that is neither in nor out stops the plan, and so the queue.
+        unless the beamstop is out. A beamstop that is neither in nor out stops the plan, and so the queue; ``required``
+        checks that even if there is nothing to do. ``first`` is a plan to run while the beam is still attenuated.
         """
-        state = str((yield from bps.rd(pil2M.active_beamstop)))
-        if not always and not state.endswith("_removed"):
-            return
-        if state.endswith("_removed"):
+        removed = self.beamstopState().endswith("_removed")
+        if removed:
             yield from pil2M.restore_beamstop()
-            state = str((yield from bps.rd(pil2M.active_beamstop)))
-        if state not in ("rod", "pin"):
-            raise RuntimeError(f"The SAXS beamstop is not in place ({state}), so nothing is measured. Check it by hand")
+        if removed or always or required:
+            state = self.beamstopState()
+            if state not in ("rod", "pin"):
+                raise RuntimeError(f"The SAXS beamstop is not in place ({state}), so nothing is measured. Check it by hand")
+        if not (removed or always):
+            return
         yield from bps.mv(waxs.bs_y, SMIBeam.waxs_bs_y_target("grazing"))
-        yield from SMIBeam().insertFoils("Measurement")
+        if first is not None:
+            yield from first()
+        # What staff attenuated on purpose stays; an alignment leaves a factor of about a million.
+        if always or attenuation.read_state()["attenuation_factor"] > 1e5:
+            yield from SMIBeam().insertFoils("Measurement")
 
     def setDirectBeamROI(self, size=[48, 12], technique="gisaxs"):
         """

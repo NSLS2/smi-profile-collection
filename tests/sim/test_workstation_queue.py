@@ -338,7 +338,7 @@ def test_an_alignment_is_kept_with_the_sample_until_its_position_changes(two_pro
         if fail:
             raise RuntimeError('no usable feature')
 
-    def back(always=False):
+    def back(always=False, required=False, first=None):
         if always or beamstop:
             calls.append('beamstop in')
             beamstop.clear()
@@ -412,15 +412,18 @@ def aligning(plan, **more):
     waxs.arc = waxs
     factor = Signal(name='attenuation', value=12.5)
     factor.read_state = lambda: dict(attenuation_factor=factor.get())
-    out = []
+    out, order = [], []
 
-    def recover(always=False):
+    def recover(always=False, required=False, first=None):
         if out or always:
             out.clear()
+            if first is not None:
+                yield from first()
+                order.append(('arm back at', factor.get()))
             yield from bps.mv(factor, 1.)
     ns = sample_loading_surface({'piezo': piezo, 'stage': stage, 'waxs': waxs, 'attenuation': factor}, store.backend,
                                 routines=dict(quickalign_gisaxs=lambda angle: plan(piezo, waxs, factor, out)), recover=recover, **more)
-    return SimpleNamespace(ns=ns, store=store, holder=holder, s=s, piezo=piezo, waxs=waxs, factor=factor, out=out,
+    return SimpleNamespace(ns=ns, store=store, holder=holder, s=s, piezo=piezo, waxs=waxs, factor=factor, out=out, order=order,
                            args=(holder.id, s.id, s.updated, 100., 'quickalign_gisaxs', .15))
 
 
@@ -438,9 +441,14 @@ def test_an_alignment_that_somebody_stops_leaves_the_beamstop_in(end):
     with pytest.raises(RunEngineInterrupted):
         engine(t.ns['align_sample'](*t.args))
     assert t.out
-    getattr(engine, end)()
+    if end == 'stop':  # not counted as done, so the queue runs it again
+        with pytest.raises(RuntimeError, match='runs again'):
+            engine.stop()
+    else:
+        engine.abort()
+    assert t.order == [('arm back at', 1e6)]
     assert not t.out and t.factor.get() == 12.5 and t.waxs.get() == 0  # as the user had them
-    assert 'aligned:' + t.s.id not in t.store.backend
+    assert t.store.backend['aligned:' + t.s.id]['problem'] == 'stopped'
 
 
 def test_a_removed_beamstop_goes_back_before_the_next_sample():
@@ -449,6 +457,23 @@ def test_a_removed_beamstop_goes_back_before_the_next_sample():
     t.out.append(1)  # the worker died in an alignment
     RunEngine({})(t.ns['load_sample'](*t.args[:4]))
     assert not t.out
+
+
+def test_nothing_starts_with_an_unknown_beamstop():
+    ran = []
+    t = aligning(lambda *a: iter(()))
+    t.ns = sample_loading_surface({k: v for k, v in dict(piezo=t.piezo, stage=SimpleNamespace(**{a: Signal(name=a, value=0.) for a in ('x', 'y', 'z', 'theta', 'chi', 'phi')})).items()},
+                                  t.store.backend, routines=dict(quickalign_gisaxs=lambda a: iter(ran.append(1) or ())), recover=refusing)
+    with pytest.raises(RuntimeError, match='not in place'):
+        RunEngine({})(t.ns['align_sample'](*t.args))
+    assert not ran
+
+
+def refusing(always=False, required=False, first=None):
+    from bluesky import plan_stubs as bps
+    if required:
+        raise RuntimeError('The beamstop is not in place')
+    yield from bps.null()
 
 
 def test_an_alignment_belongs_to_one_mounting_and_can_heat_first():
@@ -467,7 +492,7 @@ def test_an_alignment_belongs_to_one_mounting_and_can_heat_first():
     engine(t.ns['align_sample'](*t.args, temperature=60., soak=5., keep_arc=False))
     assert order == [(60., 5.), 'align'] and t.waxs.get() == 15
     kept = t.store.backend['aligned:' + t.s.id]['axes']
-    assert kept['piezo_y'] == 7 and {'stage_x', 'stage_chi', 'stage_phi'} <= kept.keys()
+    assert kept == dict(piezo_y=7)  # only what moved
     t.store.backend[f'mounted_at:{t.holder.id}'] = time.time() + 1
     engine(t.ns['load_sample'](*t.args[:4]))
     assert t.piezo.y.get() == 2
