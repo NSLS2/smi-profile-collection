@@ -813,6 +813,28 @@ def test_undo_of_the_beamstop_and_of_the_centre(cal):
     assert w.RE.md['SAXS_setup'] == {'beam_centre': [1, 2]}
 
 
+def test_lists_from_the_real_metadata_store_stay_lists(cal):
+    from redis_json_dict.redis_json_dict import observe
+    t = build_setup()
+    w = worker(t, mdsave=cal)
+    old = {'beam_centre': [1.5, 2.5], 'bs': 'rod', 'sdd': 5000.0}
+    w.RE.md['SAXS_setup'] = observe(json.loads(json.dumps(old)), lambda: None)
+    w.setup.publish()
+    assert status(t)['md']['saxs'] == old and status(t)['centre']['saxs'] == [1.5, 2.5]
+    w.surface['setup_save_center']('saxs', 801.0, 901.0)
+    assert status(t)['saved'][-1]['old_md'] == old
+    w.surface['setup_undo']()
+    assert w.RE.md['SAXS_setup'] == old
+    # a record of the version that wrote text is not put back
+    w.surface['setup_save_center']('saxs', 802.0, 902.0)
+    doc = status(t)
+    doc['saved'][-1]['old_md'] = str(old)
+    t.store.set(bs.STATUS_KEY, json.dumps(doc))
+    with pytest.raises(bs.DirectBeamRefused, match='recorded as text'):
+        w.surface['setup_undo']()
+    assert w.RE.md['SAXS_setup']['beam_centre'] == [802.0, 902.0]
+
+
 # ------------------------------------------------------------------------------------------- queue and permissions
 
 PERMISSIONS = ROOT / 'startup' / 'user_group_permissions.yaml'

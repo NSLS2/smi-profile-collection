@@ -12,6 +12,7 @@ Nothing here opens a shutter. The detector's own exposure opens the fast shutter
 and close it.
 """
 
+from collections.abc import Mapping, Sequence
 import json
 import logging
 import math
@@ -53,6 +54,10 @@ def _json(o):
         return o.item()
     if isinstance(o, np.ndarray):
         return o.tolist()
+    if isinstance(o, Mapping):  # RE.md gives its own mappings and sequences, which are no dict or list
+        return dict(o)
+    if isinstance(o, Sequence):
+        return list(o)
     return str(o)
 
 
@@ -724,6 +729,9 @@ class BeamSetup:
             _config.persist_from_signals(det, keys)
             self._write_cal(todo['cal_key'], todo.get('old_cal'))
         elif what == 'center':
+            if isinstance(todo.get('old_md'), str):
+                raise DirectBeamRefused('The earlier values were recorded as text by an older version; nothing was undone. '
+                                        'Save the direct beam again instead')
             key_md = 'SAXS_setup' if todo['det'] == 'saxs' else 'WAXS_setup'
             if todo.get('old_md') is None:
                 self.RE.md.pop(key_md, None)
