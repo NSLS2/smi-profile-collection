@@ -1,5 +1,6 @@
 """The worker side of the beam setup page against a simulated beamline (contract: campaign/direct-beam/SETUP-PAGE.md)."""
 import json
+from types import SimpleNamespace
 import threading
 import time
 import warnings
@@ -887,7 +888,6 @@ def test_the_console_command_stores_the_new_position_and_not_the_one_before(monk
 
 
 def test_what_the_worker_cannot_reach_is_named_and_a_move_from_elsewhere_is_seen(monkeypatch):
-    from types import SimpleNamespace
     t = build_setup(arc=0.0)
     w = worker(t)
     w.setup.publish()
@@ -914,3 +914,75 @@ def test_the_beamstop_goes_in_and_the_foils_stay_to_go_on_with_the_setup():
     assert t.ns['attenuation'].read_state()['inserted'] == before
     _, exc = go(w, w.surface['setup_back']())
     assert exc is None and t.ns['attenuation'].read_state()['inserted'] == []
+
+
+def test_a_picture_without_beam_is_allowed_but_never_trusted():
+    """A dark picture once counted as proof of a weak beam, step by step down to no attenuation."""
+    t = build_setup(arc=20.0)
+    w = worker(t)
+    foils_to(t, w, 1e6)
+    shoot = lambda *a: go(w, w.surface['setup_shot']('saxs', 1.0, *a))[1]
+    t.world.ring_sig.put(0.0)  # refilled at any moment
+    assert shoot() is None and status(t)['last']['saxs']['dark'] is True and status(t)['beam'] is False
+    exc = shoot(1e5)
+    assert isinstance(exc, eng.DirectBeamRefused) and 'no beam now' in str(exc)
+    t.world.photon = 'NOT OPEN'  # known to be closed: everything can be tried out
+    assert shoot(1e3) is None and shoot(1.0) is None and status(t)['last']['saxs']['dark'] is True
+    foils_to(t, w, 1e6)
+    t.world.photon = 'OPEN'
+    t.world.ring_sig.put(400.0)
+    exc = shoot(1e5)  # the beam is back: the dark picture is no reference
+    assert isinstance(exc, eng.DirectBeamRefused) and 'without beam' in str(exc)
+    assert shoot() is None and status(t)['last']['saxs']['dark'] is False
+    assert shoot(1.2e5) is None
+    # much more beam than at the last picture, such as after tuning the mirrors
+    t.ns['xbpm3'] = SimpleNamespace(sumX=SimpleNamespace(get=lambda: flux[0]))
+    flux = [1e-9]
+    assert shoot() is None
+    flux[0] = 1e-7
+    exc = shoot(5e4)
+    assert isinstance(exc, eng.DirectBeamRefused) and 'no earlier shot' in str(exc)
+
+
+def test_a_record_of_the_first_version_is_not_trusted():
+    t = build_setup(arc=20.0)
+    w = worker(t)
+    foils_to(t, w, 1e6)
+    assert go(w, w.surface['setup_shot']('saxs', 1.0))[1] is None
+    doc = status(t)
+    del doc['last']['saxs']['dark']
+    t.store.set(STATUS, json.dumps(doc))
+    assert isinstance(go(w, w.surface['setup_shot']('saxs', 1.0, 1.2e5))[1], eng.DirectBeamRefused)
+
+
+@pytest.mark.parametrize('det', ['saxs', 'waxs'])
+def test_a_direct_beam_shot_can_be_tried_out_with_the_photon_shutter_closed(det):
+    t = build_setup(arc=20.0 if det == 'saxs' else 0.0)
+    w = worker(t)
+    t.world.ring_sig.put(0.0)
+    foils_to(t, w, 1e6)
+    _, exc = go(w, w.surface['setup_direct_beam'](det, 1.0))
+    assert isinstance(exc, eng.DirectBeamRefused) and 'ring current' in str(exc)  # an open shutter: not without beam
+    t.world.photon = 'NOT OPEN'
+    before = t.ns['attenuation'].read_state()['attenuation_factor']
+    _, exc = go(w, w.surface['setup_direct_beam'](det, 1.0))
+    last = status(t)['last'][det]
+    assert exc is None and last['dark'] is True and last['direct'] is True and last['attenuation'] >= 1e6
+    assert status(t)['beamstop']['state'] == 'rod' and t.ns['attenuation'].read_state()['attenuation_factor'] == pytest.approx(before, rel=.3)
+    t.world.photon = 'OPEN'
+    t.world.ring_sig.put(400.0)
+    _, exc = go(w, w.surface['setup_scan_beamstop']('saxs'))
+    assert isinstance(exc, eng.DirectBeamRefused)
+
+
+def test_a_try_out_ends_when_the_beam_comes_back():
+    t = build_setup(arc=20.0)
+    w = worker(t)
+    t.world.photon = 'NOT OPEN'
+    foils_to(t, w, 1.0)
+    rig = w.setup.rig('saxs')
+    ctx = eng._preflight(rig, None, need_record=False, shot=True)
+    assert ctx.dark
+    t.world.photon = 'OPEN'
+    with pytest.raises(eng.DirectBeamAborted, match='came back'):
+        eng._check_before_photon(rig, ctx)

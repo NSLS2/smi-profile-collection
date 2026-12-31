@@ -198,13 +198,13 @@ def build_setup(*, arc=0.0, energy=16150.0, waxs_shift=0.0):
     waxs_det.motors.bs_x._dial = float(waxs_det.motors.calc_waxs_bsx(arc)) if arc <= 10.1 else 15.0
     det.cam.cam_energy.put(energy / 1000)
     waxs_det.cam.cam_energy.put(energy / 1000)
-    world.energy = energy
+    world.energy, world.photon = energy, 'OPEN'
     energy_dev = FakeEnergy('', name='energy', world=world)
     energy_dev.sync()
     b.rig.waxs_arc = lambda: float(waxs_det.motors.arc.position)
     ns = dict(pil2M=det, pil900KW=waxs_det, waxs=waxs_det.motors, attenuation=b.att, energy=energy_dev, fs=b.rig.shutter,
               ring=SimpleNamespace(current=world.ring_sig),
-              ph_shutter=SimpleNamespace(set=lambda v: (_ for _ in ()).throw(AssertionError('the photon shutter was used'))))
+              ph_shutter=SimpleNamespace(read_state=lambda: world.photon, set=lambda v: (_ for _ in ()).throw(AssertionError('the photon shutter was used'))))
     b.world.arc_motor = waxs_det.motors.arc
     return SimpleNamespace(b=b, world=world, det=det, waxs_det=waxs_det, waxs=waxs_det.motors, energy=energy_dev, ns=ns,
                            store=b.store)

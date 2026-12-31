@@ -121,6 +121,8 @@ class Rig:
     clock: object = time.monotonic
     which: str = 'saxs'                  # 'waxs': ``det`` is the 900KW and ``waxs`` its motors (arc, bs_x, bs_y)
     waxs: object = None
+    beam_on: object = lambda: True       # ring, front end and photon shutter: could beam reach the fast shutter at all
+    dark_ok: bool = False                # a direct beam shot may be tried out without beam
     scan_id: object = lambda: None       # the scan id of the run just opened, read from RE.md
     count_key: str = 'roi_total'         # 'full_total': count the whole frame, when the ROI may not hold the beam (setup)
 
@@ -455,6 +457,7 @@ class Context:
     started_wall: float = 0.0
     arc: float = None
     stop: object = None
+    dark: bool = False               # a snapshot without beam, for which the ring does not matter
     uid: str = None
     scan_id: object = None
     frames: list = field(default_factory=list)
@@ -505,8 +508,9 @@ def _preflight(rig, record=None, *, need_record=True, kind=None, removal=True, s
     if not shot and stop.arc_problem():
         problems.append(stop.arc_problem())
     ring = float(rig.ring_mA())
-    if not ring >= lim.min_ring_mA:
-        problems.append(f'ring current {ring} mA')
+    dark = (shot or rig.dark_ok) and not rig.beam_on()
+    if not dark and not ring >= lim.min_ring_mA:
+        problems.append(f'there is no beam: ring current {ring:.0f} mA')
     cam = float(det.cam.cam_energy.get()) * 1000
     if abs(cam - energy) > lim.detector_energy_tol_eV:
         problems.append(f'the detector is set for {cam:.0f} eV, the beam is {energy:.0f} eV')
@@ -529,7 +533,7 @@ def _preflight(rig, record=None, *, need_record=True, kind=None, removal=True, s
         raise DirectBeamRefused('; '.join(problems))
     exposure = (float(det.cam.acquire_time.get()), float(det.cam.acquire_period.get()), int(det.cam.num_images.get()))
     ctx = Context(kind=kind, energy=energy, ring=ring, sdd=sdd, factor_before=factor, exposure_before=exposure,
-                  labels=labels, factor=factor, arc=arc, stop=stop)
+                  labels=labels, factor=factor, arc=arc, stop=stop, dark=dark)
     ctx.started = rig.clock()
     ctx.started_wall = time.time()
     return ctx
@@ -542,11 +546,13 @@ def _check_before_photon(rig, ctx, *, photon=True):
         problems.append('direct beam mode was switched on')
     if photon and rig.shutter.read_state() != 'NOT OPEN':
         problems.append('the fast shutter is not closed')
+    if ctx.dark and rig.beam_on() and _read_state(rig)[1] < 1e6:
+        problems.append('the beam came back')
     energy = float(rig.energy_eV())
     if not abs(energy - ctx.energy) <= lim.energy_tol_eV:
         problems.append(f'the energy moved from {ctx.energy:.1f} to {energy:.1f} eV')
     ring = float(rig.ring_mA())
-    if not (ring >= lim.min_ring_mA and abs(ring - ctx.ring) <= lim.ring_tol * ctx.ring):
+    if not ctx.dark and not (ring >= lim.min_ring_mA and abs(ring - ctx.ring) <= lim.ring_tol * ctx.ring):
         problems.append(f'the ring current went from {ctx.ring:.1f} to {ring:.1f} mA')
     if ctx.kind == 'waxs':
         if not abs(float(rig.waxs_arc()) - ctx.arc) <= 0.05:
@@ -585,6 +591,8 @@ def _read_frame(rig, ctx, counter_before, exposure_s):
         f['max_x'], f['max_y'] = float(det.stats5.max_xy.x.get()), float(det.stats5.max_xy.y.get())
     except Exception:
         f['max_x'] = f['max_y'] = None
+    if ctx.dark:  # an empty image has no centre
+        f.update({k: 0.0 for k, v in f.items() if isinstance(v, float) and not math.isfinite(v)})
     if not all(math.isfinite(v) for k, v in f.items() if isinstance(v, float)):
         raise DirectBeamAborted('the detector returned a value that is not a number')
     if min(f['roi_total'], f['full_total'], f['max_value']) < 0:
@@ -760,6 +768,8 @@ def _ladder(rig, ctx):
     lim = rig.limits
     for hop in range(lim.max_hops + 1):
         frame = yield from _shot(rig, ctx, 'pilot', seconds=lim.pilot_s)
+        if ctx.dark:
+            return frame  # a try-out, with the foils for the strongest beam
         if frame[rig.count_key] < lim.min_pilot_counts:
             raise DirectBeamAborted(f'no beam seen (pilot: {frame[rig.count_key]:.0f} counts, factor {ctx.factor:.3g})')
         peak = max(frame['peak_rate'], 1.0 / frame['exposure_s'])

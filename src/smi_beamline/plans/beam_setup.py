@@ -36,6 +36,8 @@ TWO_DAYS = 2 * 24 * 3600
 MAX_SAVED = 10
 FEEDBACK_DWELL_S = 3.0              # the dwell of ``shclose`` and of ``restore_optics`` after the feedback goes off
 MIN_FACTOR_BLIND = 1e6              # a setup shot with no earlier shot at this geometry
+FEW_COUNTS = 10
+MORE_BEAM = 2  # times the reading of beam monitor 3 at the last picture
 MAX_STEP = 10.0                     # a setup shot may take away at most this factor of attenuation at once
 STEP_SLACK = 1.25                   # the foils come in steps, so a decade may be a little more than 10
 MOVE_MIN_FACTOR = 1e3               # a beamstop moves only with at least this attenuation
@@ -95,7 +97,29 @@ class BeamSetup:
                    waxs_arc=lambda: float(ns['waxs'].arc.position), ring_mA=lambda: float(ns['ring'].current.get()),
                    store=self.store, held_open=lambda: direct_beam.current is not None and direct_beam.current.active,
                    limits=replace(self.limits, **limits) if limits else self.limits, by='staff', which=which,
-                   waxs=ns['waxs'], scan_id=lambda: self.RE.md.get('scan_id'))
+                   waxs=ns['waxs'], beam_on=self.beam_on, scan_id=lambda: self.RE.md.get('scan_id'))
+
+    def beam_on(self):
+        """Whether beam could reach the fast shutter. What cannot be read counts as no."""
+        try:
+            shutters = [self.ns['ph_shutter'], *([self.ns['fe_shutter']] if self.ns.get('fe_shutter') is not None else [])]
+            return float(self.ns['ring'].current.get()) >= self.limits.min_ring_mA and all(s.read_state() == 'OPEN' for s in shutters)
+        except Exception:
+            return False
+
+    def shut(self):
+        """The photon shutter is known to be closed, so any attenuation can be tried out."""
+        try:
+            return self.ns['ph_shutter'].read_state() in ('NOT OPEN', 'CLOSED')
+        except Exception:
+            return False
+
+    def flux(self):
+        """Beam monitor 3, only to notice that much more beam arrives than at an earlier picture."""
+        try:
+            return abs(float(self.ns['xbpm3'].sumX.get()))
+        except Exception:
+            return None
 
     def idle(self):
         if self.RE.state != 'idle':
@@ -138,6 +162,7 @@ class BeamSetup:
                 centre[det_name] = list(self.RE.md[key]['beam_centre'])
             except Exception:
                 pass
+        out['beam'] = self.beam_on()
         out['centre'], out['md'] = centre, md  # as staff wrote them, also by hand
         return out
 
@@ -193,18 +218,24 @@ class BeamSetup:
         return (self.read().get('last') or {}).get(which)
 
     def note_last(self, which, ctx, frame, *, exposure, label, direct, stop_x):
+        # Few counts say little: up to 10 in a pixel could be chance. Without beam they say nothing.
+        peak = max(frame['max_value'], FEW_COUNTS) / frame['exposure_s']
         arc = float(self.ns['waxs'].arc.position)
         record = dict(uid=ctx.uid, scan_id=ctx.scan_id, at=self.clock(), exposure=exposure, attenuation=ctx.factor,
                       peak_rate=frame['peak_rate'], peak=[frame.get('max_x'), frame.get('max_y')],
                       centroid=[frame['cx'], frame['cy']], sigma=[frame['sx'], frame['sy']], label=label, direct=direct,
                       energy=ctx.energy, distance=ctx.sdd, arc=arc, ring_mA=ctx.ring, stop_x=stop_x,
-                      unattenuated_peak_rate=frame['peak_rate'] * ctx.factor, kind=ctx.kind)
+                      unattenuated_peak_rate=peak * ctx.factor, kind=ctx.kind,
+                      dark=ctx.dark or not self.beam_on(), flux=self.flux())
         last = dict(self.read().get('last') or {})
         last[which] = record
         self.publish(last=last, problem='')
 
     def same_geometry(self, which, last, ctx, stop_x, need_stop=True):
-        if not last:
+        if not last or last.get('dark', True):  # one without beam says nothing about the beam
+            return False
+        flux = self.flux()
+        if flux is not None and last.get('flux') is not None and flux > MORE_BEAM * last['flux']:
             return False
         if abs(last['energy'] - ctx.energy) > GEOMETRY_ENERGY_EV or last.get('kind') != ctx.kind:
             return False
@@ -265,7 +296,9 @@ class BeamSetup:
         """The refusals of ``setup_shot`` for one factor. Returns the estimate of the unattenuated peak rate it used."""
         lim = self.limits
         last = self.last_of(which)
-        if self.same_geometry(which, last, ctx, stop_x):
+        if ctx.dark and self.shut():
+            return 0.0
+        if not ctx.dark and self.same_geometry(which, last, ctx, stop_x):
             est = last['unattenuated_peak_rate'] * ring / last['ring_mA']
             if est / factor > lim.max_peak_rate:
                 raise DirectBeamRefused(f'the peak predicted from the last shot, {est / factor:.3g} counts/pixel/s, is over '
@@ -278,8 +311,10 @@ class BeamSetup:
                                         f'{MAX_STEP:g} times of attenuation')
             return est
         if factor < MIN_FACTOR_BLIND:
-            raise DirectBeamRefused(f'there is no earlier shot at this geometry, so the attenuation must be at least '
-                                    f'{MIN_FACTOR_BLIND:.0e} (it is {factor:.3g})')
+            why = ('there is no beam now, and it could come back during the picture' if ctx.dark else
+                   'the last shot was taken without beam' if last and last.get('dark', True) else
+                   'there is no earlier shot with this beam and geometry')
+            raise DirectBeamRefused(f'{why}, so the attenuation must be at least {MIN_FACTOR_BLIND:.0e} (it is {factor:.3g})')
         return lim.worst_case_peak_rate
 
     def setup_shot(self, det, exposure, attenuation=None, label=''):
@@ -336,7 +371,7 @@ class BeamSetup:
         if not (isinstance(exposure, (int, float)) and math.isfinite(exposure) and 0.001 <= exposure <= 60):
             raise ValueError('The exposure must be between 0.001 and 60 s')
         extra = {} if aside_mm is None else dict(aside_mm=float(aside_mm))
-        rig = self.rig(which, **extra)
+        rig = replace(self.rig(which, **extra), dark_ok=self.shut())
         ctx = eng._preflight(rig, None, need_record=False)
         stop_x = self.stop_position(ctx)
         last = self.last_of(which)
@@ -351,7 +386,8 @@ class BeamSetup:
             raise
         picture = self.image(rig.det)
         frame = dict(peak_rate=beam['peak_rate'], cx=beam['centre_x_px'], cy=beam['centre_y_px'], sx=beam['sigma_x_px'],
-                     sy=beam['sigma_y_px'], max_x=beam['max_xy_px'][0], max_y=beam['max_xy_px'][1])
+                     sy=beam['sigma_y_px'], max_x=beam['max_xy_px'][0], max_y=beam['max_xy_px'][1],
+                     max_value=beam['max_pixel_counts'], exposure_s=beam['exposure_s'])
         analysis = None
         if picture is not None:
             # The statistics plugin counts inside the region of interest, which is not on the beam the first day: the image says where it is.
