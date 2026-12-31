@@ -865,3 +865,23 @@ def test_through_the_queue_a_wrong_argument_never_reaches_the_beamline(queue):
     plan = w.surface['setup_move'](*item['args'])
     _, exc = go(w, plan)
     assert isinstance(exc, ValueError)
+
+
+@pytest.mark.parametrize('save, moved', [('save_rod_position', ['rod_offset_x_mm']), ('save_pd_position', ['pd_offset_x_mm', 'pd_offset_y_mm'])])
+def test_the_console_command_stores_the_new_position_and_not_the_one_before(monkeypatch, save, moved):
+    from types import SimpleNamespace as NS
+
+    from ophyd import Signal
+
+    from smi_beamline.devices import pilatus
+
+    class Slow(Signal):
+        def set(self, value, **kw):  # the thread of Signal.set, which has not run yet
+            return None
+    signals = {k: Slow(name=k, value=1.) for k in ('rod_offset_x_mm', 'pd_offset_x_mm', 'pd_offset_y_mm')}
+    stored = {}
+    monkeypatch.setattr(pilatus._config, 'persist_from_signals', lambda det, keys: stored.update({v: getattr(det, v).get() for v in keys.values()}))
+    at = NS(position=7.25)
+    det = NS(**signals, beamstop=NS(x_rod=at, x_pin=at, y_pin=at), motor=NS(z=at), add_calibration_point=lambda *a: None, get_current_offset_dict=dict)
+    getattr(pilatus.SAXS_Detector, save)(det)
+    assert stored == dict.fromkeys(moved, 7.25)

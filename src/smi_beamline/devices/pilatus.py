@@ -923,14 +923,15 @@ class SAXS_Detector(Pilatus):
         })
 
     def save_rod_position(self):
-        self.rod_offset_x_mm.set(self.beamstop.x_rod.position)
+        # put, not set: set works in a thread, and the old value would be read back and stored
+        self.rod_offset_x_mm.put(self.beamstop.x_rod.position)
         _config.persist_from_signals(self, {'saxs_rod_offset_x_mm': 'rod_offset_x_mm'})
         self.add_calibration_point(self.motor.z.position, self.get_current_offset_dict())
 
 
     def save_pd_position(self):
-        self.pd_offset_x_mm.set(self.beamstop.x_pin.position)
-        self.pd_offset_y_mm.set(self.beamstop.y_pin.position)
+        self.pd_offset_x_mm.put(self.beamstop.x_pin.position)
+        self.pd_offset_y_mm.put(self.beamstop.y_pin.position)
         _config.persist_from_signals(self, {
             'saxs_pd_offset_x_mm': 'pd_offset_x_mm',
             'saxs_pd_offset_y_mm': 'pd_offset_y_mm',
