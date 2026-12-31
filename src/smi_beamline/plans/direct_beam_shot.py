@@ -608,15 +608,13 @@ def _true_counts(rig, ctx, f):
     f['roi_total'], f['full_total'] = max(f['roi_total'], 0.0), max(f['full_total'] + gap_pixels(rig.det), 0.0)
     if not HOT[rig.which]:
         return
-    for _ in range(6):
-        image = rig.image() if rig.image is not None else None
-        if image is not None and float(np.max(image)) == f['max_value']:  # else it is not this frame yet
-            clean = without_hot(rig.which, image)
-            good = np.where(clean > 0, clean, 0)
-            row, col = np.unravel_index(int(np.argmax(good)), good.shape)
-            f.update(max_value=float(good[row, col]), max_x=float(col), max_y=float(row), full_total=float(good.sum(dtype=float)))
-            return
-        time.sleep(rig.limits.retry_wait_s / 4)
+    image = rig.image() if rig.image is not None else None
+    if image is not None and float(np.max(image)) == f['max_value']:  # else it is another frame
+        clean = without_hot(rig.which, image)
+        good = np.where(clean > 0, clean, 0)
+        row, col = np.unravel_index(int(np.argmax(good)), good.shape)
+        f.update(max_value=float(good[row, col]), max_x=float(col), max_y=float(row), full_total=float(good.sum(dtype=float)))
+        return
     if f['max_x'] is not None and any(abs(f['max_x'] - c) <= 2 and abs(f['max_y'] - r) <= 2 for c, r in HOT[rig.which]):
         if not ctx.dark:
             raise DirectBeamAborted('a known hot pixel is the brightest, and the image could not be read to look past it')

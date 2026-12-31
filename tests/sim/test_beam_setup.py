@@ -261,26 +261,27 @@ def test_images_reach_redis_and_a_dead_redis_does_not_fail_the_plan():
     w2 = worker(t2, image=lambda det: picture)
     frame, exc = shot(w2, 'saxs', 0.5, 1e6)
     assert exc is None and len(t2.world.exposures) == 1
-    # an image that cannot be read is no reason either
-    w3 = worker(build_setup(arc=20.0), image=lambda det: 1 / 0)
+    # an image that cannot be read is no reason either, and the page can say why
+    t3 = build_setup(arc=20.0)
+    w3 = worker(t3, image=lambda det: 1 / 0)
     _, exc = shot(w3, 'saxs', 0.5, 1e6)
-    assert exc is not None                                   # the reader itself raised: the surface passes it on
+    assert exc is None and 'could not be read. division by zero' in status(t3)['no_picture']
 
 
-def test_the_tiff_reader_reads_the_file_the_plugin_wrote(tmp_path):
+def test_the_picture_comes_from_the_first_source_that_has_this_frame(tmp_path, monkeypatch):
     import tifffile
+    monkeypatch.setattr(bs.time, 'sleep', lambda s: None)
     t = build_setup()
-    path = tmp_path / 'a.tif'
-    tifffile.imwrite(path, np.arange(12, dtype='int32').reshape(3, 4))
-    t.det.tiff.full_file_name.put(str(path))
-    assert np.array_equal(bs.tiff_image(t.det), np.arange(12).reshape(3, 4))
+    now = np.arange(12, dtype='int32').reshape(3, 4)
+    t.det.stats5.max_value.put(11.0)
+    tifffile.imwrite(tmp_path / 'a.tif', now)
+    t.det.tiff.full_file_name.put(str(tmp_path / 'a.tif'))
+    assert np.array_equal(bs.last_image(t.det, sources=bs.SOURCES[:1]), now)
     t.det.tiff.full_file_name.put(str(tmp_path / 'missing.tif'))
-    monkey = bs.time.sleep
-    bs.time.sleep = lambda s: None
-    try:
-        assert bs.tiff_image(t.det) is None
-    finally:
-        bs.time.sleep = monkey
+    old, live = ('old', lambda det: now - 1), ('live', lambda det: now)
+    assert bs.last_image(t.det, sources=(bs.SOURCES[0], old, live)) is now
+    with pytest.raises(RuntimeError, match='file: FileNotFoundError.*old: an older picture'):
+        bs.last_image(t.det, sources=(bs.SOURCES[0], old))
 
 
 # ------------------------------------------------------------------------------------------------- direct beam

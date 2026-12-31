@@ -63,30 +63,72 @@ def _check_det(det, allow_both=False):
 
 
 def tiff_image(det):
-    """The last image of a Pilatus, from the file its TIFF plugin wrote. None if it cannot be read (never raises)."""
-    try:
-        import tifffile
-        path = str(det.tiff.full_file_name.get())
-        for _ in range(4):
+    """From the file that the TIFF plugin of a Pilatus wrote."""
+    import tifffile
+    return np.asarray(tifffile.imread(str(det.tiff.full_file_name.get())))
+
+
+def pva_image(det):
+    """From the detector itself, as Phoebus shows it."""
+    from p4p.client.thread import Context
+    with Context('pva') as context:
+        return np.asarray(context.get(det.prefix + 'Pva1:Image', timeout=3))
+
+
+def ca_image(det):
+    from epics import ca, caget
+    ca.use_initial_context()
+    values = caget(det.prefix + 'image1:ArrayData', as_string=False, timeout=5, connection_timeout=2)
+    if values is None:
+        raise RuntimeError('no answer')
+    return np.asarray(values).reshape(int(det.stats5.array_size.height.get()), int(det.stats5.array_size.width.get()))
+
+
+SOURCES = (('file', tiff_image), ('detector by PVA', pva_image), ('detector by CA', ca_image))
+
+
+def last_image(det, sources=SOURCES, tries=3):
+    """The frame that the statistics of the detector describe, from the first source that has it. Else a RuntimeError with the reasons."""
+    wanted, why, silent = float(det.stats5.max_value.get()), {}, set()
+    for attempt in range(tries):  # the file and the plugins may be a little later than the statistics
+        for name, read in sources:
+            if name in silent:
+                continue
             try:
-                return np.asarray(tifffile.imread(path))
-            except (OSError, ValueError, tifffile.TiffFileError):  # not there yet, or still being written
-                time.sleep(0.5)
-    except Exception as exc:
-        log.warning('setup: the image of %s could not be read: %r', getattr(det, 'name', det), exc)
-    return None
+                image = read(det)
+                if image.ndim == 2 and float(np.max(image)) == wanted:
+                    return image
+                why[name] = 'an older picture' if image.ndim == 2 else f'an odd shape {image.shape}'
+            except Exception as exc:
+                why[name] = f'{type(exc).__name__}: {str(exc)[:120]}'
+                if not isinstance(exc, (FileNotFoundError, ValueError)):  # a file may still come, or be half written
+                    silent.add(name)
+        if attempt < tries - 1:
+            time.sleep(0.7)
+    raise RuntimeError('; '.join(f'{name}: {reason}' for name, reason in why.items()))
 
 
 class BeamSetup:
-    def __init__(self, ns, RE, store, mdsave, *, recover=None, image=tiff_image, limits=None, clock=time.time):
+    def __init__(self, ns, RE, store, mdsave, *, recover=None, image=last_image, limits=None, clock=time.time):
         self.ns, self.RE, self.store, self.mdsave = ns, RE, store, mdsave
-        self.recover, self.image, self.limits, self.clock = recover, image, limits or Limits(), clock
+        self.recover, self.read_image, self.limits, self.clock = recover, image, limits or Limits(), clock
+        self.no_picture = ''
         self.lock = threading.Lock()
 
     # ----------------------------------------------------------------------------------------------- the rigs
 
     def det(self, which):
         return self.ns['pil2M'] if which == 'saxs' else self.ns['pil900KW']
+
+    def image(self, det):
+        """The last image, or None; why there is none is published. A picture is never worth a failed plan."""
+        try:
+            found, self.no_picture = self.read_image(det), ''
+            return found
+        except Exception as exc:
+            self.no_picture = f'The picture of {det.name} could not be read. {exc}'
+            log.warning('setup: %s', self.no_picture)
+            return None
 
     def picture(self, which):
         """The last image without the known hot pixels."""
@@ -191,7 +233,7 @@ class BeamSetup:
     def publish(self, **fields):
         """Write the status document. A dead Redis is no reason to fail a plan."""
         try:
-            now = dict(self.live(), unreachable=self.unreachable())
+            now = dict(self.live(), unreachable=self.unreachable(), no_picture=self.no_picture)
             with self.lock:
                 doc = self.read()
                 doc.setdefault('last', {})
@@ -369,6 +411,7 @@ class BeamSetup:
             raise
         self.note_last(which, ctx, frame, exposure=exposure, label=label, direct=False, stop_x=stop_x)
         self.publish_image(which, self.picture(which), ctx.uid)
+        self.publish()
         return self.last_of(which) or frame
 
     def setup_direct_beam(self, det, exposure, aside_mm=None):
@@ -411,6 +454,7 @@ class BeamSetup:
         if not beam['ok']:
             self.publish(problem='; '.join(beam['reasons']))
         self.publish_image(which, picture, beam['uid'])
+        self.publish()
         return dict(beam, analysis=analysis)
 
     def _motor(self, axis):
@@ -700,7 +744,7 @@ class BeamSetup:
         return dict(undone=what, at=todo['at'])
 
 
-def beam_setup_surface(namespace, RE, store, mdsave, *, recover=None, image=tiff_image, limits=None, watch=False):
+def beam_setup_surface(namespace, RE, store, mdsave, *, recover=None, image=last_image, limits=None, watch=False):
     """The plans and functions of the contract. Nothing without the devices and Redis they need."""
     needed = ('pil2M', 'pil900KW', 'waxs', 'attenuation', 'energy', 'fs', 'ring')
     if store is None or any(namespace.get(n) is None for n in needed):
