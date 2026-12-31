@@ -74,13 +74,26 @@ def pva_image(det):
         return np.asarray(context.get(det.prefix + 'Pva1:Image', timeout=3))
 
 
+def upright(values, shape, at, top):
+    """The picture as the statistics see it. The waveform of the 900KW passes a plugin that turns it by 90 or 270 degrees; the
+    brightest pixel, at ``(column, row)``, says which way."""
+    values, (col, row) = np.asarray(values), (int(v) for v in at)
+    turned = values.reshape(shape[::-1])
+    found = [a for a in (values.reshape(shape), np.rot90(turned), np.rot90(turned, -1)) if a[row, col] == top]
+    if len(found) != 1:
+        raise ValueError('its brightest pixel is not where the statistics say' if not found else 'it is not clear which way it is turned')
+    return found[0]
+
+
 def ca_image(det):
     from epics import ca, caget
     ca.use_initial_context()
     values = caget(det.prefix + 'image1:ArrayData', as_string=False, timeout=5, connection_timeout=2)
     if values is None:
         raise RuntimeError('no answer')
-    return np.asarray(values).reshape(int(det.stats5.array_size.height.get()), int(det.stats5.array_size.width.get()))
+    stats = det.stats5
+    return upright(values, (int(stats.array_size.height.get()), int(stats.array_size.width.get())),
+                   (stats.max_xy.x.get(), stats.max_xy.y.get()), stats.max_value.get())
 
 
 SOURCES = (('PVA', pva_image), ('CA', ca_image))
@@ -100,7 +113,8 @@ def last_image(det, sources=SOURCES, tries=3):
                 why[name] = 'an older picture' if image.ndim == 2 else f'an odd shape {image.shape}'
             except Exception as exc:
                 why[name] = f'{type(exc).__name__}: {str(exc)[:120]}'
-                silent.add(name)
+                if not isinstance(exc, ValueError):  # that one may only be the frame before
+                    silent.add(name)
         if attempt < tries - 1:
             time.sleep(0.7)
     raise RuntimeError('; '.join(f'{name}: {reason}' for name, reason in why.items()))

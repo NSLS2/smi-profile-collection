@@ -268,6 +268,18 @@ def test_images_reach_redis_and_a_dead_redis_does_not_fail_the_plan():
     assert exc is None and 'could not be read. division by zero' in status(t3)['no_picture']
 
 
+@pytest.mark.parametrize('turn', [None, 1, -1])
+def test_a_turned_waveform_is_put_upright(turn):
+    true = np.arange(619 * 1475, dtype='int32').reshape(619, 1475) % 1000
+    true[580, 1072] = 1697114
+    sent = true if turn is None else np.rot90(true, turn)
+    assert np.array_equal(bs.upright(sent.ravel(), (619, 1475), (1072.0, 580.0), 1697114.0), true)
+    with pytest.raises(ValueError, match='brightest'):
+        bs.upright(sent.ravel(), (619, 1475), (1000, 580), 1697114)
+    with pytest.raises(ValueError, match='not clear'):
+        bs.upright(np.zeros(619 * 1475), (619, 1475), (1000, 580), 0)
+
+
 def test_the_picture_comes_from_the_first_source_that_has_this_frame(monkeypatch):
     monkeypatch.setattr(bs.time, 'sleep', lambda s: None)
     t = build_setup()
