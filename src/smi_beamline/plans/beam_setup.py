@@ -15,6 +15,7 @@ and close it.
 import json
 import logging
 import math
+import threading
 import time
 import zlib
 from dataclasses import replace
@@ -78,6 +79,7 @@ class BeamSetup:
     def __init__(self, ns, RE, store, mdsave, *, recover=None, image=tiff_image, limits=None, clock=time.time):
         self.ns, self.RE, self.store, self.mdsave = ns, RE, store, mdsave
         self.recover, self.image, self.limits, self.clock = recover, image, limits or Limits(), clock
+        self.lock = threading.Lock()
 
     # ----------------------------------------------------------------------------------------------- the rigs
 
@@ -139,16 +141,35 @@ class BeamSetup:
         out['centre'], out['md'] = centre, md  # as staff wrote them, also by hand
         return out
 
+    def unreachable(self):
+        """What this session has no connection to, although Phoebus may. Only a reload of the worker helps."""
+        lost = []
+        for label, (bank, name) in (getattr(self.ns['attenuation'], '_label_to_bank', None) or {}).items():
+            if not getattr(getattr(bank, name), 'connected', True):
+                lost.append('attenuator foil ' + label.replace('_', '-'))
+        for name, device in (('SAXS beamstop', getattr(self.ns['pil2M'], 'beamstop', None)), ('WAXS arc or beamstop', self.ns['waxs'])):
+            if not getattr(device, 'connected', True):
+                lost.append(name)
+        return lost
+
+    def watch(self, every=5):
+        """Keep the document true when something is moved from elsewhere."""
+        while True:
+            time.sleep(every)
+            self.publish()
+
     def publish(self, **fields):
         """Write the status document. A dead Redis is no reason to fail a plan."""
         try:
-            doc = self.read()
-            doc.setdefault('last', {})
-            doc.setdefault('saved', [])
-            doc.setdefault('problem', '')
-            doc.update(self.live())
-            doc.update(fields)
-            self.store.set(STATUS_KEY, json.dumps(doc, default=_json))
+            now = dict(self.live(), unreachable=self.unreachable())
+            with self.lock:
+                doc = self.read()
+                doc.setdefault('last', {})
+                doc.setdefault('saved', [])
+                doc.setdefault('problem', '')
+                doc.update(now)
+                doc.update(fields)
+                self.store.set(STATUS_KEY, json.dumps(doc, default=_json))
         except Exception as exc:
             log.warning('setup: the status could not be written: %r', exc)
 
@@ -418,14 +439,26 @@ class BeamSetup:
         self.publish(scan=scan, problem='')
         return proposal
 
-    def setup_back(self):
-        """Beamstop in and checked by position, then the foils out. After a worker restart in the middle, from the record."""
+    def setup_back(self, keep_foils=False):
+        """Beamstop in and checked by position, then the foils out. After a worker restart in the middle, from the record.
+
+        With ``keep_foils`` only the beamstop goes in and the attenuation stays, to go on with the setup.
+        """
         ns = self.ns
         left = eng._interrupted(self.rig('saxs'))
         if left:
             rig = self.rig('waxs' if left.get('kind') == 'waxs' else 'saxs')
             yield from eng.recover_direct_beam_shot(rig)
         rig = self.rig('saxs')
+        if keep_foils:
+            if str(rig.det.active_beamstop.get()).endswith('_removed'):
+                yield from rig.det.restore_beamstop()
+            state, detail = eng.beamstop_state(rig.det, self.limits)
+            if state not in ('rod', 'pin'):
+                self.publish(problem=f'the SAXS beamstop is not in place: {detail}')
+                raise RuntimeError(f'The SAXS beamstop is not in place ({state}: {detail}). Check it by hand')
+            self.publish(problem='')
+            return 'in'
         arc, lim = float(ns['waxs'].arc.position), self.limits
         if arc <= lim.waxs_direct_max_arc:
             expected, here = float(ns['waxs'].calc_waxs_bsx(arc)), float(ns['waxs'].bs_x.position)
@@ -626,13 +659,15 @@ class BeamSetup:
         return dict(undone=what, at=todo['at'])
 
 
-def beam_setup_surface(namespace, RE, store, mdsave, *, recover=None, image=tiff_image, limits=None):
+def beam_setup_surface(namespace, RE, store, mdsave, *, recover=None, image=tiff_image, limits=None, watch=False):
     """The plans and functions of the contract. Nothing without the devices and Redis they need."""
     needed = ('pil2M', 'pil900KW', 'waxs', 'attenuation', 'energy', 'fs', 'ring')
     if store is None or any(namespace.get(n) is None for n in needed):
         return {}
     setup = BeamSetup(namespace, RE, store, mdsave, recover=recover, image=image, limits=limits)
     setup.publish()  # so that the page shows what is stored before anything was done
+    if watch:
+        threading.Thread(target=setup.watch, name='beam-setup', daemon=True).start()
 
     def setup_energy(energy_eV: float):
         """Staff: both DCM feedbacks off, then the energy moved directly (not by the managed walk), whatever the size. The feedback stays off."""
@@ -654,9 +689,9 @@ def beam_setup_surface(namespace, RE, store, mdsave, *, recover=None, image=tiff
         """Staff: scan the SAXS beamstop across the direct beam and propose its middle. Saves nothing."""
         return (yield from setup.setup_scan_beamstop(det))
 
-    def setup_back():
-        """Staff: back to measuring. The beamstop in and checked by position, then the foils out."""
-        return (yield from setup.setup_back())
+    def setup_back(keep_foils: bool = False):
+        """Staff: the beamstop in and checked by position, then the foils out. With keep_foils only the beamstop."""
+        return (yield from setup.setup_back(keep_foils))
 
     def setup_save_beamstop():
         """Staff: save the active SAXS beamstop where it is now (only if it is in the beam) with a record. Run with run_in_background=True."""

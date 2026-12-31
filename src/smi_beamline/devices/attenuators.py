@@ -162,7 +162,9 @@ class Attenuator(Device):
                 "wrong position.", self.name, val, state["attempts"], self.timeout, cur)
             st.set_exception(
                 TimeoutError("{}: attenuator did not reach {!r} (last status={!r})".format(
-                    self.name, target, cur)))
+                    self.name, target, cur)) if self.connected else
+                TimeoutError("{}: this session has no connection to the foil, although it may be fine. "
+                             "Reload the worker, or restart the console".format(self.name)))
 
         def _settle_confirm():
             # Fired settle_time after the status reached target; succeed only if it is STILL at

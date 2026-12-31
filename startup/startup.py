@@ -339,7 +339,7 @@ if IS_QS_WORKER:
     # Staff page "Beam setup": the plans setup_* and the functions that save the beamstop, the direct beam and the WAXS
     # beamstop offset. Needs Redis (db 3) and the devices; nothing is exposed without them.
     globals().update(_beam_setup_surface(_devices_ns, RE, _seam.get_status_store(), mdsave,
-                                         recover=_alignment.smi.recoverMeasurement))
+                                         recover=_alignment.smi.recoverMeasurement, watch=True))
 
 # --- Default scan-naming preprocessor (recorded-field filename templating). ---
 # Append the modern replacement for get_scan_md() to RE.preprocessors so EVERY plan run through

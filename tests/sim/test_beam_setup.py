@@ -590,7 +590,6 @@ def test_save_beamstop_saves_where_it_is_with_a_record_and_the_calibration(cal):
     t = build_setup(arc=20.0)
     w = worker(t, mdsave=cal)
     t.det.beamstop.x_rod.set(7.2)
-    result, exc = go(w, w.surface['setup_move']('rod_x', 7.2)) if False else (None, None)
     out = w.surface['setup_save_beamstop']()
     assert out['kind'] == 'rod' and out['old']['x'] == 6.8 and out['new']['x'] == pytest.approx(7.2)
     assert cal['saxs_rod_offset_x_mm'] == pytest.approx(7.2)
@@ -885,3 +884,33 @@ def test_the_console_command_stores_the_new_position_and_not_the_one_before(monk
     det = NS(**signals, beamstop=NS(x_rod=at, x_pin=at, y_pin=at), motor=NS(z=at), add_calibration_point=lambda *a: None, get_current_offset_dict=dict)
     getattr(pilatus.SAXS_Detector, save)(det)
     assert stored == dict.fromkeys(moved, 7.25)
+
+
+def test_what_the_worker_cannot_reach_is_named_and_a_move_from_elsewhere_is_seen(monkeypatch):
+    from types import SimpleNamespace
+    t = build_setup(arc=0.0)
+    w = worker(t)
+    w.setup.publish()
+    assert status(t)['unreachable'] == [] and status(t)['beamstop']['x'] == pytest.approx(6.8)
+    bank = SimpleNamespace(f2=SimpleNamespace(connected=False), f3=SimpleNamespace(connected=True))
+    monkeypatch.setattr(t.ns['attenuation'], '_label_to_bank', {'1_2': (bank, 'f2'), '1_3': (bank, 'f3')}, raising=False)
+    t.det.beamstop.x_rod.set(7.0)  # from Phoebus
+    turns = iter([None])
+    monkeypatch.setattr(bs.time, 'sleep', lambda s: next(turns))
+    with pytest.raises(StopIteration):
+        w.setup.watch()
+    assert status(t)['unreachable'] == ['attenuator foil 1-2'] and status(t)['beamstop']['x'] == pytest.approx(7.0)
+
+
+def test_the_beamstop_goes_in_and_the_foils_stay_to_go_on_with_the_setup():
+    t = build_setup(arc=0.0)
+    w = worker(t)
+    foils_to(t, w, 1e6)
+    before = t.ns['attenuation'].read_state()['inserted']
+    _, exc = go(w, t.det.remove_beamstop())
+    assert exc is None and str(t.det.active_beamstop.get()) == 'rod_removed'
+    result, exc = go(w, w.surface['setup_back'](keep_foils=True))
+    assert exc is None and status(t)['beamstop']['state'] == 'rod'
+    assert t.ns['attenuation'].read_state()['inserted'] == before
+    _, exc = go(w, w.surface['setup_back']())
+    assert exc is None and t.ns['attenuation'].read_state()['inserted'] == []

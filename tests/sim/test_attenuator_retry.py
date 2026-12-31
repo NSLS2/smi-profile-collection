@@ -254,3 +254,13 @@ def test_individual_foils_simultaneous_set_debounces_bounce_back():
     assert a.status.get() == "Open"
     assert b.status.get() == "Open"
     assert n["a"] >= 2          # the transient correct reading did NOT latch success
+
+
+def test_a_foil_without_a_connection_says_so(monkeypatch):
+    """The foil may be fine and Phoebus may show it: only this session cannot reach it."""
+    att = _fast_fake_attenuator(name="lost")
+    att.status.sim_put("Not Open")
+    monkeypatch.setattr(type(att), "connected", property(lambda self: False))
+    st = att.set("Insert")
+    with pytest.raises(Exception, match="no connection to the foil.*Reload the worker"):
+        st.wait(timeout=6)
