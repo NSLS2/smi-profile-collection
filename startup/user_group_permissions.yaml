@@ -67,6 +67,12 @@ user_groups:
       - "feedback_on"                    # DCM pitch and roll only; no shutter action
       - "feedback_off"
       - "restore_optics"                 # staff: reviewed snapshot settings; closes the shutter, feedback off
+      - "setup_energy"                   # staff, Beam setup page: energy moved directly, feedback off and left off
+      - "setup_shot"                     # staff: foils read back, one image of saxs, waxs or both
+      - "setup_direct_beam"              # staff: beamstop out under foils, one image, beamstop back, foils as before
+      - "setup_move"                     # staff: one beamstop axis, absolute
+      - "setup_scan_beamstop"            # staff: scan the SAXS beamstop across the beam; proposes only
+      - "setup_back"                     # staff: beamstop in and checked, then the foils out
       - "purge_cryo"                     # utils.py: cryo-cooler purge sequence
       - ":^save_bimorph$"                # mirrors.py bimorph state plans
       - ":^stage_bimorph$"
@@ -195,6 +201,10 @@ user_groups:
       - "direct_beam_renew"
       - "direct_beam_close"
       - "direct_beam_clear"              # staff: the readback is dead and somebody has looked
+      - "setup_save_beamstop"            # staff, Beam setup page; call with run_in_background=True
+      - "setup_save_center"
+      - "setup_waxs_beamstop_here"
+      - "setup_undo"                     # takes the last of those three back, once
     forbidden_functions:
       - ":^_"
 
