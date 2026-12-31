@@ -546,3 +546,24 @@ def test_skip_if_tokens_false_always_appends():
     # consequence of opting out of skip_if_tokens)
     assert names[-1].endswith("_{energy:.1f}eV")
     assert names[-1] != "user_{energy}raw"
+
+
+def test_devices_read_in_one_message_are_not_read_again(energy_dev):
+    """bluesky 1.15 and later put all devices of trigger_and_read into one message.
+
+    A plan that opens its run without naming its detectors, as smi_plans.acquire does, would fail at its
+    first image if only the first of them were seen here.
+    """
+    import bluesky.plan_stubs as bps
+    import bluesky.preprocessors as bpp
+
+    @bpp.run_decorator(md={"sample_name": "film"})
+    def plan():
+        yield from bps.trigger_and_read([det, energy_dev])
+
+    engine = RunEngine({})
+    seen = []
+    engine.subscribe(lambda name, doc: seen.append((name, doc)))
+    engine(scan_name_preprocessor(plan(), template="{energy_energy:.2f}eV", token_devices={"energy_energy": energy_dev}))
+    data = [doc["data"] for name, doc in seen if name == "event"]
+    assert len(data) == 1 and "energy_energy" in data[0]
