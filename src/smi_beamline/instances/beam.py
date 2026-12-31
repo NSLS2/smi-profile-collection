@@ -281,6 +281,23 @@ class SMI_Beamline(Beamline): # used in alignment
         # Remove attenuators
         yield from SMIBeam().insertFoils("Measurement")
 
+    def recoverMeasurement(self, always=False):
+        """Beamstop in, then attenuators out, from wherever an alignment ended or was cut off.
+
+        Unlike modeMeasurement it also works when the beamstop was not removed yet. Without ``always`` it does nothing
+        unless the beamstop is out. A beamstop that is neither in nor out stops the plan, and so the queue.
+        """
+        state = str((yield from bps.rd(pil2M.active_beamstop)))
+        if not always and not state.endswith("_removed"):
+            return
+        if state.endswith("_removed"):
+            yield from pil2M.restore_beamstop()
+            state = str((yield from bps.rd(pil2M.active_beamstop)))
+        if state not in ("rod", "pin"):
+            raise RuntimeError(f"The SAXS beamstop is not in place ({state}), so nothing is measured. Check it by hand")
+        yield from bps.mv(waxs.bs_y, SMIBeam.waxs_bs_y_target("grazing"))
+        yield from SMIBeam().insertFoils("Measurement")
+
     def setDirectBeamROI(self, size=[48, 12], technique="gisaxs"):
         """
         Update the ROI (pil2m.roi1) for the direct beam on the SAXS detector.

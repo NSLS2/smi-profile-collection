@@ -8,6 +8,8 @@ from bluesky_queueserver.manager.profile_ops import (
     existing_plans_and_devices_from_nspace, load_allowed_plans_and_devices, prepare_plan,
 )
 from ophyd import Component, Signal
+import time
+
 import pytest
 
 from smi_beamline.plans.workstation import sample_loading_surface, workstation_surface
@@ -327,16 +329,23 @@ def test_both_stages_move_together_through_the_queue(group):
 def test_an_alignment_is_kept_with_the_sample_until_its_position_changes(two_proposals):
     from bluesky import plan_stubs as bps
     from smi_plans import SampleStore
-    calls, fail = [], []
+    calls, fail, beamstop, heated = [], [], [], []
 
     def quickalign_gisaxs(angle):
         calls.append(angle)
+        beamstop.append('out')
         yield from bps.mv(piezo.y, 7., piezo.th, .3)
         if fail:
             raise RuntimeError('no usable feature')
 
-    def back():
-        calls.append('measurement mode')
+    def back(always=False):
+        if always or beamstop:
+            calls.append('beamstop in')
+            beamstop.clear()
+        yield from bps.null()
+
+    def heating(t, soak):
+        heated.append((t, soak))
         yield from bps.null()
 
     store = SampleStore({})
@@ -353,19 +362,20 @@ def test_an_alignment_is_kept_with_the_sample_until_its_position_changes(two_pro
     axis = lambda *names: SimpleNamespace(**{n: Signal(name=n, value=0.) for n in names})
     piezo, stage = axis('x', 'y', 'z', 'th'), axis('x', 'y', 'z', 'theta', 'chi', 'phi')
     ns = sample_loading_surface({'piezo': piezo, 'stage': stage}, store.backend, routines=dict(
-        quickalign_gisaxs=quickalign_gisaxs, shclose=back), measurement_mode=back)
+        quickalign_gisaxs=quickalign_gisaxs, shclose=back), recover=back,
+        heat=heating)
     engine, args = RunEngine({}), (holder.id, s.id, s.updated, 100.)
     engine(ns['align_sample'](*args, 'quickalign_gisaxs', .15))
     piezo.y.set(0).wait()
     piezo.th.set(0).wait()
     engine(ns['load_sample'](*args))  # the queue item from before still works, and uses the alignment
-    assert calls == [.15] and (piezo.y.get(), piezo.th.get()) == (7, .3)
+    assert calls == [.15, 'beamstop in'] and not beamstop and (piezo.y.get(), piezo.th.get()) == (7, .3)
 
     fail.append(1)
     piezo.y.set(50).wait()
     engine(ns['align_sample'](*args, 'quickalign_gisaxs', .1))  # goes on, at the last good alignment
     kept = store.backend['aligned:' + s.id]
-    assert calls[-1] == 'measurement mode' and piezo.y.get() == 7 and kept['ok'] is False and 'feature' in kept['problem']
+    assert calls[-1] == 'beamstop in' and not beamstop and piezo.y.get() == 7 and kept['ok'] is False and 'feature' in kept['problem']
     with pytest.raises(RuntimeError, match='feature'):
         engine(ns['align_sample'](*args, 'quickalign_gisaxs', .1, go_on=False))
     for bad in (('shclose', .1), ('quickalign_gisaxs', 9.)):
@@ -383,12 +393,92 @@ def test_an_alignment_is_kept_with_the_sample_until_its_position_changes(two_pro
     assert [x.id for x in store.list_samples()] == [s.id]
 
 
+def aligning(plan, **more):
+    """One sample on a simulated stage and `plan` as the alignment."""
+    from bluesky import plan_stubs as bps
+    from smi_plans import Holder, Position, Sample, SampleStore
+    store, holder = SampleStore({}), Holder(name='bar')
+    s = Sample(name='film', holder_id=holder.id, nominal=Position(frame='lab', piezo_x=1, piezo_y=2, piezo_z=3))
+    store.put_sample(s)
+    holder.sample_ids.append(s.id)
+    store.put_holder(holder)
+    mag = store.magazine()
+    mag.holder_ids.append(holder.id)
+    store._put_magazine(mag)
+    store.set_measurement_holder(holder.id)
+    axis = lambda *names: SimpleNamespace(**{n: Signal(name=n, value=0.) for n in names})
+    piezo, stage = axis('x', 'y', 'z', 'th'), axis('x', 'y', 'z', 'theta', 'chi', 'phi')
+    waxs = Signal(name='waxs', value=0.)
+    waxs.arc = waxs
+    factor = Signal(name='attenuation', value=12.5)
+    factor.read_state = lambda: dict(attenuation_factor=factor.get())
+    out = []
+
+    def recover(always=False):
+        if out or always:
+            out.clear()
+            yield from bps.mv(factor, 1.)
+    ns = sample_loading_surface({'piezo': piezo, 'stage': stage, 'waxs': waxs, 'attenuation': factor}, store.backend,
+                                routines=dict(quickalign_gisaxs=lambda angle: plan(piezo, waxs, factor, out)), recover=recover, **more)
+    return SimpleNamespace(ns=ns, store=store, holder=holder, s=s, piezo=piezo, waxs=waxs, factor=factor, out=out,
+                           args=(holder.id, s.id, s.updated, 100., 'quickalign_gisaxs', .15))
+
+
+@pytest.mark.parametrize('end', ['stop', 'abort'])
+def test_an_alignment_that_somebody_stops_leaves_the_beamstop_in(end):
+    from bluesky import plan_stubs as bps
+    from bluesky.utils import RunEngineInterrupted
+
+    def plan(piezo, waxs, factor, out):
+        out.append(1)
+        yield from bps.mv(factor, 1e6, waxs, 15.)
+        yield from bps.pause()
+    t = aligning(plan)
+    engine = RunEngine({})
+    with pytest.raises(RunEngineInterrupted):
+        engine(t.ns['align_sample'](*t.args))
+    assert t.out
+    getattr(engine, end)()
+    assert not t.out and t.factor.get() == 12.5 and t.waxs.get() == 0  # as the user had them
+    assert 'aligned:' + t.s.id not in t.store.backend
+
+
+def test_a_removed_beamstop_goes_back_before_the_next_sample():
+    from bluesky import plan_stubs as bps
+    t = aligning(lambda *a: bps.null())
+    t.out.append(1)  # the worker died in an alignment
+    RunEngine({})(t.ns['load_sample'](*t.args[:4]))
+    assert not t.out
+
+
+def test_an_alignment_belongs_to_one_mounting_and_can_heat_first():
+    from bluesky import plan_stubs as bps
+    order = []
+
+    def plan(piezo, waxs, factor, out):
+        order.append('align')
+        yield from bps.mv(piezo.y, 7., waxs, 15.)
+
+    def heat(temperature, soak):
+        order.append((temperature, soak))
+        yield from bps.null()
+    t = aligning(plan, heat=heat)
+    engine = RunEngine({})
+    engine(t.ns['align_sample'](*t.args, temperature=60., soak=5., keep_arc=False))
+    assert order == [(60., 5.), 'align'] and t.waxs.get() == 15
+    kept = t.store.backend['aligned:' + t.s.id]['axes']
+    assert kept['piezo_y'] == 7 and {'stage_x', 'stage_chi', 'stage_phi'} <= kept.keys()
+    t.store.backend[f'mounted_at:{t.holder.id}'] = time.time() + 1
+    engine(t.ns['load_sample'](*t.args[:4]))
+    assert t.piezo.y.get() == 2
+
+
 @pytest.mark.parametrize('group', ['primary', 'gui'])
 def test_the_queue_accepts_an_alignment(group):
     def quickalign_gisaxs(angle):
         yield from ()
     ns = sample_loading_surface({'piezo': SimpleNamespace(), 'stage': SimpleNamespace()}, {},
-                                routines=dict(quickalign_gisaxs=quickalign_gisaxs), measurement_mode=quickalign_gisaxs)
+                                routines=dict(quickalign_gisaxs=quickalign_gisaxs), recover=quickalign_gisaxs)
     plans, devices, ps, ds = existing_plans_and_devices_from_nspace(nspace=ns)
     ap, ad = load_allowed_plans_and_devices(existing_plans=plans, existing_devices=devices,
         path_user_group_permissions=str(Path(__file__).resolve().parents[2] / 'startup/user_group_permissions.yaml'))

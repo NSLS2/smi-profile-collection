@@ -306,8 +306,14 @@ if IS_QS_WORKER:
     from smi_beamline.plans.workstation import sample_loading_surface as _sample_loading_surface
     from smi_beamline.plans.config import proposal_swap as _proposal_swap
     from smi_beamline.plans import alignment as _alignment
+
+    def _heat_linkam(temperature, soak):
+        from smi_plans.technique_C_temperature import goto_temperature, linkam_heater
+        yield from goto_temperature(linkam_heater(), temperature, soak=soak)
+
     globals().update(_sample_loading_surface(
-        _devices_ns, samplestore, RE, _proposal_swap, routines=vars(_alignment), measurement_mode=_alignment.smi.modeMeasurement))
+        _devices_ns, samplestore, RE, _proposal_swap, routines=vars(_alignment),
+        recover=_alignment.smi.recoverMeasurement, heat=_heat_linkam if 'LThermal' in globals() else None))
     from smi_beamline.plans.restore_optics import (
         restore_optics_surface as _restore_optics_surface, snapshot_functions as _snapshot_functions)
     globals().update(_restore_optics_surface(_devices_ns, mdsave))
