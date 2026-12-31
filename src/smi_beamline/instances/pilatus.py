@@ -269,7 +269,9 @@ def restartWAXS():
 #restartWAXS after pumping the vacuum below 0.5mbar
 def startWAXS():
     #telnet and restart camserver
-    yield from restartWAXS()
+    ready = yield from restartWAXS()
+    if not ready:
+        raise RuntimeError('The WAXS detector did not report ready. Is the chamber pumped and the detector powered?')
 
     #Reset exposure time and acquire period qdter tyurning on the detector
     yield from det_exposure_time(0.5, 0.5)
@@ -280,6 +282,7 @@ def startWAXS():
     # ToDo: Confirm if the default value saved in camserver are well loaded
     # to add - set energy of the camera to the current beamline energy
     #set_energy_cam(pil900KW.cam,energy.get())
+    chamber_control.detector_started()
 
 def set_energy(en_ev, thresh_ev=None, gain=1):
     energy.move(en_ev)
@@ -290,15 +293,25 @@ def set_energy(en_ev, thresh_ev=None, gain=1):
 # def check_condition():
 #     #TODO: check if the pressure in the chamber is low enough or if the 900KW power is enabled
 
-def _start_waxs_now():
-    """Blocking :func:`startWAXS` for the background pump; return True once camserver is ready."""
-    plan = restartWAXS()
-    try:
-        while True:
-            time.sleep(next(plan).args[0])  # restartWAXS only yields sleeps
-    except StopIteration as stop:
-        if not stop.value:
-            return False
+def _start_waxs_now(tries=3, pause=20):
+    """Blocking :func:`startWAXS` for the background pump; return True once camserver is ready.
+
+    The computer of the detector may not answer yet: an attempt that fails to connect is repeated.
+    """
+    for attempt in range(1, tries + 1):
+        plan = restartWAXS()
+        try:
+            while True:
+                time.sleep(next(plan).args[0])  # restartWAXS only yields sleeps
+        except StopIteration as stop:
+            if not stop.value:
+                return False
+            break
+        except OSError as exc:
+            if attempt == tries:
+                raise
+            print(f'WAXS detector, attempt {attempt} of {tries}: {exc}. Trying again in {pause} s')
+            time.sleep(pause)
     det_exposure_time_sync(0.5, 0.5)
     pil900KW.cam.threshold_apply.put(1)
     return True

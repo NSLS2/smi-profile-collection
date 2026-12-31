@@ -112,3 +112,57 @@ def test_restart_closes_ssh_if_connect_fails(restart):
     restart.telnet.close.assert_not_called()
     restart.shell.close.assert_not_called()
     restart.client.close.assert_called_once()
+
+
+def functions(restart, **extra):
+    path = Path(__file__).parents[2] / "src/smi_beamline/instances/pilatus.py"
+    wanted = [n for n in ast.parse(path.read_text()).body
+              if isinstance(n, ast.FunctionDef) and n.name in ("startWAXS", "_start_waxs_now")]
+    space = dict(restart.namespace, pil900KW=Mock(), chamber_control=Mock(), det_exposure_time_sync=Mock(),
+                 det_exposure_time=Mock(return_value=iter(())), print=lambda *a: None, **extra)
+    exec(compile(ast.fix_missing_locations(ast.Module(body=wanted, type_ignores=[])), str(path), "exec"), space)
+    return SimpleNamespace(**space)
+
+
+def attempts(*outcomes):
+    left = list(outcomes)
+
+    def plan():
+        found = left.pop(0)
+        if isinstance(found, Exception):
+            raise found
+        yield SimpleNamespace(args=(3,))
+        return found
+    return plan, left
+
+
+def test_the_pump_down_connects_again_while_the_detector_computer_does_not_answer(restart):
+    space = functions(restart)
+    clock = SimpleNamespace(sleep=Mock())
+    plan, left = attempts(TimeoutError(110, "Connection timed out"), True)
+    space._start_waxs_now.__globals__.update(restartWAXS=plan, time=clock)
+    assert space._start_waxs_now() is True and not left
+    assert clock.sleep.mock_calls == [call(20), call(3)]
+    space.det_exposure_time_sync.assert_called_once_with(0.5, 0.5)
+
+    plan, left = attempts(*[TimeoutError(110, "Connection timed out")] * 4)
+    space._start_waxs_now.__globals__.update(restartWAXS=plan)
+    with pytest.raises(TimeoutError):
+        space._start_waxs_now()
+    assert len(left) == 1
+
+    plan, left = attempts(False, True)  # it answered but is not ready: not started twice
+    space._start_waxs_now.__globals__.update(restartWAXS=plan)
+    assert space._start_waxs_now() is False and len(left) == 1
+
+
+def test_a_start_by_hand_fails_when_the_detector_is_not_ready(restart):
+    space = functions(restart)
+    space.startWAXS.__globals__.update(restartWAXS=attempts(False)[0])
+    with pytest.raises(RuntimeError, match="did not report ready"):
+        list(space.startWAXS())
+    space.pil900KW.cam.threshold_apply.put.assert_not_called()
+    space.chamber_control.detector_started.assert_not_called()
+    space.startWAXS.__globals__.update(restartWAXS=attempts(True)[0])
+    list(space.startWAXS())
+    space.chamber_control.detector_started.assert_called_once_with()

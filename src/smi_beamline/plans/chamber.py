@@ -255,7 +255,7 @@ class ChamberControl:
             reason = "it did not report ready"
         except Exception as exc:
             reason = f"{type(exc).__name__}: {exc}"
-        warning = f"WAXS DETECTOR DID NOT START ({reason}). Run startWAXS before using it."
+        warning = f"WAXS DETECTOR DID NOT START ({reason}). Start it again before using it: button in Finch, or startWAXS."
         print(f"\n{'*' * 70}\n*** {warning}\n{'*' * 70}\n")
         return warning
 
@@ -286,6 +286,14 @@ class ChamberControl:
                 raise ChamberError("A chamber sequence is running")
             self._doc = dict(state="cleared", step="cleared by staff", error=None)
             self._publish()
+
+    def detector_started(self):
+        """The WAXS detector was started by hand: the warning of the pump-down is settled."""
+        with self._lock:
+            now = self.status() or {}
+            if now.get("warning") and now.get("state") not in ACTIVE:
+                self._doc = dict(now, warning=None)
+                self._publish()
 
     def start_plan(self, function, **kwargs):
         """Start a sequence from a queued plan and return once it is under way, or was refused.

@@ -200,6 +200,8 @@ def test_detector_failure_only_warns(rig, detector, capsys):
     thread.join(5)
     assert out == {"result": "pumped"}
     assert "DID NOT START" in rig.status()["warning"] and "DID NOT START" in capsys.readouterr().out
+    rig.detector_started()  # by hand, afterwards
+    assert rig.status()["warning"] is None and rig.status()["state"] == "pumped"
     rig.begin_experiment()
 
 
