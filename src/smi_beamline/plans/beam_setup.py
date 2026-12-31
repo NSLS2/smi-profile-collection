@@ -70,7 +70,7 @@ def tiff_image(det):
         for _ in range(4):
             try:
                 return np.asarray(tifffile.imread(path))
-            except FileNotFoundError:
+            except (OSError, ValueError, tifffile.TiffFileError):  # not there yet, or still being written
                 time.sleep(0.5)
     except Exception as exc:
         log.warning('setup: the image of %s could not be read: %r', getattr(det, 'name', det), exc)
@@ -88,6 +88,11 @@ class BeamSetup:
     def det(self, which):
         return self.ns['pil2M'] if which == 'saxs' else self.ns['pil900KW']
 
+    def picture(self, which):
+        """The last image without the known hot pixels."""
+        image = self.image(self.det(which))
+        return None if image is None else eng.without_hot(which, image)
+
     def rig(self, which, **limits):
         from smi_beamline.plans import direct_beam
 
@@ -97,7 +102,7 @@ class BeamSetup:
                    waxs_arc=lambda: float(ns['waxs'].arc.position), ring_mA=lambda: float(ns['ring'].current.get()),
                    store=self.store, held_open=lambda: direct_beam.current is not None and direct_beam.current.active,
                    limits=replace(self.limits, **limits) if limits else self.limits, by='staff', which=which,
-                   waxs=ns['waxs'], beam_on=self.beam_on, scan_id=lambda: self.RE.md.get('scan_id'))
+                   waxs=ns['waxs'], beam_on=self.beam_on, image=lambda: self.image(self.det(which)), scan_id=lambda: self.RE.md.get('scan_id'))
 
     def beam_on(self):
         """Whether beam could reach the fast shutter. What cannot be read counts as no."""
@@ -363,7 +368,7 @@ class BeamSetup:
             self.publish(problem=f'setup_shot {which}: {exc}')
             raise
         self.note_last(which, ctx, frame, exposure=exposure, label=label, direct=False, stop_x=stop_x)
-        self.publish_image(which, self.image(rig.det), ctx.uid)
+        self.publish_image(which, self.picture(which), ctx.uid)
         return self.last_of(which) or frame
 
     def setup_direct_beam(self, det, exposure, aside_mm=None):
@@ -384,7 +389,7 @@ class BeamSetup:
         except Exception as exc:
             self.publish(problem=f'setup_direct_beam {which}: {exc}')
             raise
-        picture = self.image(rig.det)
+        picture = self.picture(which)
         frame = dict(peak_rate=beam['peak_rate'], cx=beam['centre_x_px'], cy=beam['centre_y_px'], sx=beam['sigma_x_px'],
                      sy=beam['sigma_y_px'], max_x=beam['max_xy_px'][0], max_y=beam['max_xy_px'][1],
                      max_value=beam['max_pixel_counts'], exposure_s=beam['exposure_s'])

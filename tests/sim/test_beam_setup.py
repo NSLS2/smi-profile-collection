@@ -986,3 +986,32 @@ def test_a_try_out_ends_when_the_beam_comes_back():
     t.world.photon = 'OPEN'
     with pytest.raises(eng.DirectBeamAborted, match='came back'):
         eng._check_before_photon(rig, ctx)
+
+
+def test_the_gaps_do_not_make_a_picture_negative():
+    """What the 2M sent on 31 December: 69 counts and -1 in each of the 197365 pixels between its modules."""
+    size = lambda w, h: SimpleNamespace(stats5=SimpleNamespace(array_size=SimpleNamespace(
+        width=SimpleNamespace(get=lambda: w), height=SimpleNamespace(get=lambda: h))))
+    assert eng.gap_pixels(size(1475, 1679)) == 197365 and eng.gap_pixels(size(1475, 619)) == 58340
+    assert eng.gap_pixels(size(100, 100)) == 0 and eng.gap_pixels(SimpleNamespace()) == 0
+    frame = dict(roi_total=-12.0, full_total=-197296.0, max_value=2.0)
+    det = size(1475, 1679)
+    eng._true_counts(SimpleNamespace(det=det, which='saxs'), SimpleNamespace(dark=False), frame)
+    assert frame == dict(roi_total=0.0, full_total=69.0, max_value=2.0)
+
+
+def test_the_hot_pixels_of_the_900kw_are_no_beam_but_a_beam_beside_them_is():
+    image = np.zeros((619, 1475), dtype='int32')
+    image[:, 487:494] = -1
+    image[580, 1072], image[35, 220], image[300, 700] = 1824503, 898313, 4000
+    rig = SimpleNamespace(det=SimpleNamespace(), which='waxs', image=lambda: image, limits=fast_limits())
+    hot = lambda: dict(roi_total=0.0, full_total=2.7e6, max_value=1824503.0, max_x=1072.0, max_y=580.0)
+    frame = hot()
+    eng._true_counts(rig, SimpleNamespace(dark=False), frame)
+    assert (frame['max_value'], frame['max_x'], frame['max_y'], frame['full_total']) == (4000, 700, 300, 4000)
+    rig.image = lambda: image * 0  # an older image than the frame
+    with pytest.raises(eng.DirectBeamAborted, match='hot pixel'):
+        eng._true_counts(rig, SimpleNamespace(dark=False), hot())
+    frame = hot()
+    eng._true_counts(rig, SimpleNamespace(dark=True), frame)
+    assert frame['max_value'] == 0

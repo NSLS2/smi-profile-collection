@@ -122,6 +122,7 @@ class Rig:
     which: str = 'saxs'                  # 'waxs': ``det`` is the 900KW and ``waxs`` its motors (arc, bs_x, bs_y)
     waxs: object = None
     beam_on: object = lambda: True       # ring, front end and photon shutter: could beam reach the fast shutter at all
+    image: object = None                 # the last image of ``det`` or None, for a detector with hot pixels
     dark_ok: bool = False                # a direct beam shot may be tried out without beam
     scan_id: object = lambda: None       # the scan id of the run just opened, read from RE.md
     count_key: str = 'roi_total'         # 'full_total': count the whole frame, when the ROI may not hold the beam (setup)
@@ -580,6 +581,48 @@ def _check_before_photon(rig, ctx, *, photon=True):
         raise DirectBeamAborted('; '.join(problems))
 
 
+# Pixels of the 900KW that always count, up to 1.8 million: (column, row), as hot_1 to hot_6 of smi-tiled's mask.
+HOT = {'saxs': (), 'waxs': ((178, 8), (220, 35), (1, 105), (372, 292), (220, 316), (1072, 580))}
+
+
+def without_hot(which, image):
+    """A copy with the known hot pixels, and the ones beside them, marked as gaps (-1)."""
+    out = np.array(image)
+    for col, row in HOT[which]:
+        out[max(row - 2, 0):row + 3, max(col - 2, 0):col + 3] = -1
+    return out
+
+
+def gap_pixels(det):
+    """Each pixel between the modules of a Pilatus reads -1, which makes its sums too small. 0 if the size cannot be read."""
+    try:
+        cols, rows = int(det.stats5.array_size.width.get()), int(det.stats5.array_size.height.get())
+        across, down = (cols + 7) / 494, (rows + 17) / 212
+        return cols * rows - int(across * down) * 487 * 195 if across.is_integer() and down.is_integer() else 0
+    except Exception:
+        return 0
+
+
+def _true_counts(rig, ctx, f):
+    """Sums without the gaps, and without the known hot pixels, which would pass for a beam."""
+    f['roi_total'], f['full_total'] = max(f['roi_total'], 0.0), max(f['full_total'] + gap_pixels(rig.det), 0.0)
+    if not HOT[rig.which]:
+        return
+    for _ in range(6):
+        image = rig.image() if rig.image is not None else None
+        if image is not None and float(np.max(image)) == f['max_value']:  # else it is not this frame yet
+            clean = without_hot(rig.which, image)
+            good = np.where(clean > 0, clean, 0)
+            row, col = np.unravel_index(int(np.argmax(good)), good.shape)
+            f.update(max_value=float(good[row, col]), max_x=float(col), max_y=float(row), full_total=float(good.sum(dtype=float)))
+            return
+        time.sleep(rig.limits.retry_wait_s / 4)
+    if f['max_x'] is not None and any(abs(f['max_x'] - c) <= 2 and abs(f['max_y'] - r) <= 2 for c, r in HOT[rig.which]):
+        if not ctx.dark:
+            raise DirectBeamAborted('a known hot pixel is the brightest, and the image could not be read to look past it')
+        f['max_value'] = 0.0
+
+
 def _read_frame(rig, ctx, counter_before, exposure_s):
     det, lim = rig.det, rig.limits
     f = dict(roi_total=float(det.stats1.total.get()), full_total=float(det.stats5.total.get()),
@@ -595,10 +638,11 @@ def _read_frame(rig, ctx, counter_before, exposure_s):
         f.update({k: 0.0 for k, v in f.items() if isinstance(v, float) and not math.isfinite(v)})
     if not all(math.isfinite(v) for k, v in f.items() if isinstance(v, float)):
         raise DirectBeamAborted('the detector returned a value that is not a number')
-    if min(f['roi_total'], f['full_total'], f['max_value']) < 0:
-        raise DirectBeamAborted('the detector returned a negative count')
     if f['counter'] != counter_before + 1:
         raise DirectBeamAborted('the detector did not make exactly one new frame')
+    _true_counts(rig, ctx, f)
+    if f['max_value'] < 0:
+        raise DirectBeamAborted('the detector returned a negative count')
     f['peak_rate'] = f['max_value'] / exposure_s
     ctx.total += f['full_total']
     if f['peak_rate'] >= lim.abort_peak_rate or f['max_value'] >= lim.max_pixel_counts \
