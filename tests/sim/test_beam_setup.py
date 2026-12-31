@@ -677,7 +677,7 @@ def test_save_center_writes_the_metadata_and_the_calibration_the_rois_follow(cal
     t.det.update_beam_center()
     assert t.det.beam_center_x_px.get() == pytest.approx(801.5 + 7.0 / 0.172, abs=1e-6)      # moves with X as the profile says
     assert cal['distance_calibration']['3000.000000'] == {'beam_offset_x': 128.0, 'beam_offset_y': 190.0}
-    assert status(t)['centre']['saxs'] == [801.5, 903.25]
+    assert status(t)['centre']['saxs'] == [801.5, 903.25] and status(t)['md']['saxs']['bs'] == md['bs']
     assert status(t)['saved'][-1]['what'] == 'center' and status(t)['saved'][-1]['calibration'] is True
 
 

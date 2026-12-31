@@ -129,13 +129,14 @@ class BeamSetup:
                                         expected_x=float(w.calc_waxs_bsx(arc)) if arc <= lim.waxs_direct_max_arc else float(w.bsx_safe_pos))
         except Exception as exc:
             out['waxs_beamstop'] = dict(error=str(exc))
-        centre = {}
+        centre, md = {}, {}
         for det_name, key in (('saxs', 'SAXS_setup'), ('waxs', 'WAXS_setup')):
             try:
+                md[det_name] = dict(self.RE.md[key])
                 centre[det_name] = list(self.RE.md[key]['beam_centre'])
             except Exception:
                 pass
-        out['centre'] = centre
+        out['centre'], out['md'] = centre, md  # as staff wrote them, also by hand
         return out
 
     def publish(self, **fields):
@@ -631,6 +632,7 @@ def beam_setup_surface(namespace, RE, store, mdsave, *, recover=None, image=tiff
     if store is None or any(namespace.get(n) is None for n in needed):
         return {}
     setup = BeamSetup(namespace, RE, store, mdsave, recover=recover, image=image, limits=limits)
+    setup.publish()  # so that the page shows what is stored before anything was done
 
     def setup_energy(energy_eV: float):
         """Staff: both DCM feedbacks off, then the energy moved directly (not by the managed walk), whatever the size. The feedback stays off."""
