@@ -254,6 +254,7 @@ sample moves and camera snapshots:
 | `chamber_cancel_pump()` | Closes the turbo valve and stops the turbo. Does not vent. Refused once the chamber is pumped |
 | `chamber_status()` | Returns the value described below |
 | `chamber_clear()` | `primary` group only: allow experiments after a failed or cancelled sequence |
+| `chamber_set_latch(torr)` | `primary` group only: 0.002 to 0.0099 torr, written to relay 9 of the WAXS gauge (7) in the vacuum IOC; the MAXS gauge (9) keeps its own. On these latches the interlocks of the gate valves depend |
 
 | field | meaning |
 |-------|---------|

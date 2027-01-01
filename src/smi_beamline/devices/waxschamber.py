@@ -1,5 +1,5 @@
 
-from ophyd import Device, EpicsSignal, Component as Cpt
+from ophyd import Device, EpicsSignal, EpicsSignalRO, Component as Cpt
 # Use the unified, polarity-aware TwoButtonShutter (a thin SMI subclass of the maintained
 # nslsii one) so every valve shares one implementation and can declare per-valve actuation
 # polarity if needed.  (Previously this imported nslsii's directly while shutter.py had its own
@@ -20,10 +20,21 @@ class Valve(TwoButtonShutter):
     def stop(self,*,success=False):
         ...
 
+class GateValve(Valve):
+    """A valve that the equipment protection lets open only when both of its sides are OK."""
+    us_ok = Cpt(EpicsSignalRO, "Sts:US_Intlk-Sts")  # 1: OK, 0: Interlocked
+    ds_ok = Cpt(EpicsSignalRO, "Sts:DS_Intlk-Sts")
+
+
+class VacuumLatch(Device):
+    """Relay 9 of a gauge in the vacuum IOC: set below its setpoint (torr), cleared again above its hysteresis."""
+    status = Cpt(EpicsSignalRO, "Sts:Rly9-Sts")  # 1: SET
+    torr = Cpt(EpicsSignal, "P:Rly9-RB", write_pv="P:Rly9-SP")
+
+
 # Read the pressure from the waxs chamber
 class Sample_Chamber(Device):
-    # Diagnostic classifications only; pump/vent plans retain their own setpoints.
-    pumped_below = 5e-3
+    # Pumped is what the vacuum IOC says: relay 9 of each gauge latches below its setpoint, which is changed there.
     status_description = CHAMBER_STATUS
     vented_above = 7e2
 
@@ -40,11 +51,14 @@ class Sample_Chamber(Device):
             return {"value": raw, "units": units, "state": "UNKNOWN"}
         value = finite_number(value)
         state = "Vented" if value > self.vented_above else (
-            "Pumped" if value < self.pumped_below else "INTERMEDIATE")
+            "Pumped" if read_signal(getattr(self, axis + "_latch").status) == 1 else "INTERMEDIATE")
         return {"value": value, "units": units, "state": state}
 
     waxs = Cpt(EpicsSignal, "XF:12IDC-VA:2{Det:300KW-TCG:7}P:Raw-I")  # Change PVs
     maxs = Cpt(EpicsSignal, "XF:12IDC-VA:2{B1:WAXS-TCG:9}P:Raw-I")  # Change PVs
+
+    waxs_latch = Cpt(VacuumLatch, "XF:12IDC-VA:2{Det:300KW-TCG:7}")
+    maxs_latch = Cpt(VacuumLatch, "XF:12IDC-VA:2{B1:WAXS-TCG:9}")
 
     svent_valve = Cpt(Valve, 'XF:12IDC-VA:2{Det:300KW-VVSoft:WAXS}')
     fvent_valve = Cpt(Valve, 'XF:12IDC-VA:2{Det:300KW-VV:WAXS}')
@@ -54,10 +68,11 @@ class Sample_Chamber(Device):
     turbo_cooling_valve = Cpt(Valve, 'XF:12IDC-PU{PCHW-Vlv:Supply}')
     turbo_enable = Cpt(EpicsSignal, 'XF:12IDC-VA:2{Det:300KW-TMP:1}OnOff',put_complete=False)
     det_power = Cpt(EpicsSignal, 'XF:12ID-EPS{PLC}DetOutlet-Cmd',put_complete=False)
+    det_power_on = Cpt(EpicsSignalRO, 'XF:12ID-EPS{PLC}DetOutlet-Sts')  # 1: On; the equipment protection decides
     vent_safe = Cpt(EpicsSignal, 'XF:12ID2-ES{AutoBleed}Plus-Cmd',put_complete=False,string=True)
 
-    waxs_saxs_valve = Cpt(Valve, 'XF:12IDC-VA:2{Det:1M-GV:7}')
-    upstream_valve = Cpt(Valve, 'XF:12IDC-VA:2{Mir:BDM-GV:6}')
+    waxs_saxs_valve = Cpt(GateValve, 'XF:12IDC-VA:2{Det:1M-GV:7}')
+    upstream_valve = Cpt(GateValve, 'XF:12IDC-VA:2{Mir:BDM-GV:6}')
 
 
 # evacuate procedure from css

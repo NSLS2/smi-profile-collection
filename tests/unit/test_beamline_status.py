@@ -20,7 +20,7 @@ def state_device(cls, **attributes):
     for name in ("read_state", "pressure_state", "read_lens_state", "energy_difference", "selected_beamstop_motors"):
         if hasattr(cls, name):
             setattr(device, name, MethodType(getattr(cls, name), device))
-    for name in ("status_values", "pumped_below", "vented_above", "inserted_tolerance_mm", "energy_match_tolerance_eV"):
+    for name in ("status_values", "vented_above", "inserted_tolerance_mm", "energy_match_tolerance_eV"):
         if hasattr(cls, name):
             setattr(device, name, getattr(cls, name))
     return device
@@ -89,7 +89,7 @@ def namespace():
         waxs=ReadOnlySignal("LO"), maxs=ReadOnlySignal(0.005, units="Torr"),
         upstream_valve=valve(1, open_val="OPENED", close_val="CLOSED"),
         waxs_saxs_valve=valve("Not Open"), turbo_enable=ReadOnlySignal(1),
-        det_power=ReadOnlySignal(0),
+        det_power=ReadOnlySignal(0), waxs_latch=SimpleNamespace(status=ReadOnlySignal(0)), maxs_latch=SimpleNamespace(status=ReadOnlySignal(0)),
     )
     ns["chamber_pressure"].upstream_valve.status.metadata["enum_strs"] = ("CLOSED", "OPENED")
     for name in ("piezo", "stage"):
@@ -254,11 +254,12 @@ def test_open_and_unknown_hutch_openings(namespace, capsys, monkeypatch):
     assert "\033[1;93m[ Fast shutter: UNKNOWN(5) ]" in output
 
 
-@pytest.mark.parametrize("value,expected", [
-    (7001, "Vented"), (7000, "7.00e+03 Torr"),
-    (0.0049, "Pumped"), (0.005, "5.00e-03 Torr"), (1, "1.00e+00 Torr"),
+@pytest.mark.parametrize("value,latch,expected", [
+    (701, 0, "Vented"), (700, 0, "7.00e+02 Torr"),
+    (0.0049, 1, "Pumped"), (0.0049, 0, "4.90e-03 Torr"), (1, 0, "1.00e+00 Torr"),
 ])
-def test_pressure_state_thresholds(namespace, value, expected):
+def test_pressure_state_thresholds(namespace, value, latch, expected):
+    namespace["chamber_pressure"].maxs_latch.status.value = latch
     namespace["chamber_pressure"].maxs.value = value
     fields = {f.label: f.value for f in dict(status_rows(namespace))["Sample vacuum"]}
     assert fields["MAXS"] == expected
@@ -268,6 +269,7 @@ def test_pressure_state_colors(namespace, capsys, monkeypatch):
     monkeypatch.delenv("NO_COLOR", raising=False)
     namespace["chamber_pressure"].maxs.value = 10000
     namespace["chamber_pressure"].waxs.value = 0.001
+    namespace["chamber_pressure"].waxs_latch.status.value = 1
     show_status(SimpleNamespace(user_ns=namespace, colors="linux"), _color)
     output = capsys.readouterr().out
     assert "\033[91mVented\033[0m" in output

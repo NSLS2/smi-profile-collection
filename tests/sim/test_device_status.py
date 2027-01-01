@@ -68,7 +68,7 @@ def test_pressure_thresholds_are_device_configuration():
     chamber = make_fake_device(Sample_Chamber)(name="chamber")
     chamber.maxs.sim_put(0.006)
     assert chamber.pressure_state("maxs")["state"] == "INTERMEDIATE"
-    chamber.pumped_below = 0.01
+    chamber.maxs_latch.status.sim_put(1)
     assert chamber.pressure_state("maxs")["state"] == "Pumped"
     chamber.maxs.sim_put(8000)
     assert chamber.pressure_state("maxs")["state"] == "Vented"

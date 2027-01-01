@@ -52,7 +52,20 @@ def rig():
     chamber.turbo_enable.sim_put(0)
     chamber.turbo_enable.subscribe(lambda value, **kw: log.append(("turbo", value)), run=False)
     chamber.det_power.sim_put(0)
+    chamber.det_power_on.sim_put(1)
     chamber.vent_safe.sim_put(0)
+    chamber.maxs_latch.torr.sim_put(.01)
+    chamber.waxs_latch.torr.sim_put(.009)
+
+    def protection(value, **kw):  # the PLC: both gate valves are allowed while the gauge has latched
+        try:
+            low = int(gauge_torr(value) < chamber.maxs_latch.torr.get())
+        except ValueError:
+            low = 0
+        for signal in (chamber.maxs_latch.status, *(getattr(getattr(chamber, v), s) for v in ("waxs_saxs_valve", "upstream_valve") for s in ("us_ok", "ds_ok"))):
+            signal.sim_put(low)
+    chamber.maxs.subscribe(protection, run=False)
+    chamber.waxs.sim_put("7.50E+02")
     chamber.maxs.sim_put("7.50E+02")
     control = ChamberControl(chamber, start_detector=lambda: True, status_store=FakeRedis())
     control.poll, control.pause, control.publish_every, control.valve_timeout = .01, .01, .02, .3
@@ -141,7 +154,7 @@ def test_overdue_reports_changes_nothing_and_can_still_finish(rig):
     until(lambda: (rig.status() or {}).get("overdue"))
     before = list(rig.log)
     time.sleep(.1)
-    assert rig.log == before and "Not at" in rig.status()["error"]
+    assert rig.log == before and "Still waiting" in rig.status()["error"]
     with pytest.raises(ChamberError, match="blocked"):
         rig.begin_experiment()
     rig.chamber.maxs.sim_put("6.0E-03")
@@ -203,6 +216,122 @@ def test_detector_failure_only_warns(rig, detector, capsys):
     rig.detector_started()  # by hand, afterwards
     assert rig.status()["warning"] is None and rig.status()["state"] == "pumped"
     rig.begin_experiment()
+
+
+@pytest.mark.parametrize("valve", ["waxs_saxs_valve", "upstream_valve"])
+@pytest.mark.parametrize("side", ["us_ok", "ds_ok"])
+def test_the_valves_open_only_when_the_protection_allows_both_sides_of_both(rig, valve, side):
+    signal = getattr(getattr(rig.chamber, valve), side)
+    rig.limit = .2
+    thread, out = start(rig.pump)
+    until(lambda: waiting_for_pressure(rig))
+    rig.chamber.maxs.sim_put("2.0E-03")
+    signal.sim_put(0)
+    until(lambda: (rig.status() or {}).get("overdue"))
+    assert thread.is_alive() and ("waxs_saxs_valve", "Open") not in rig.log
+    assert f"Interlocked: {valve} {side[:2].upper()}." in rig.status()["error"]
+    signal.sim_put(1)
+    thread.join(5)
+    assert out == {"result": "pumped"}
+
+
+def test_a_bypassed_interlock_does_not_open_a_vented_chamber(rig):
+    thread, out = start(rig.pump)
+    until(lambda: waiting_for_pressure(rig))
+    for valve in ("waxs_saxs_valve", "upstream_valve"):
+        for side in ("us_ok", "ds_ok"):
+            getattr(getattr(rig.chamber, valve), side).sim_put(1)
+    time.sleep(.1)
+    assert thread.is_alive() and ("waxs_saxs_valve", "Open") not in rig.log
+    rig.cancel_pump()
+    thread.join(5)
+
+
+def test_the_second_valve_waits_until_the_pressure_has_settled(rig):
+    def burst(value, **kw):
+        if value == 1:
+            rig.chamber.upstream_valve.ds_ok.sim_put(0)
+            threading.Timer(.3, lambda: rig.chamber.upstream_valve.ds_ok.sim_put(1)).start()
+    rig.chamber.waxs_saxs_valve.open_cmd.subscribe(burst, run=False)
+    thread, out = start(rig.pump)
+    until(lambda: waiting_for_pressure(rig))
+    rig.chamber.maxs.sim_put("2.0E-03")
+    until(lambda: ("waxs_saxs_valve", "Open") in rig.log)
+    time.sleep(.15)
+    assert ("upstream_valve", "Open") not in rig.log
+    thread.join(5)
+    assert out == {"result": "pumped"}
+
+
+def test_a_release_that_does_not_last_opens_nothing(rig):
+    rig.enable_pause = 30  # times pause: 0.3 s
+    thread, out = start(rig.pump)
+    until(lambda: waiting_for_pressure(rig))
+    rig.chamber.maxs.sim_put("2.0E-03")
+    time.sleep(.1)
+    rig.chamber.waxs_saxs_valve.us_ok.sim_put(0)
+    time.sleep(.4)
+    assert thread.is_alive() and ("waxs_saxs_valve", "Open") not in rig.log
+    rig.chamber.waxs_saxs_valve.us_ok.sim_put(1)
+    thread.join(5)
+    assert out == {"result": "pumped"}
+
+
+def test_the_detector_starts_only_when_the_safety_system_has_switched_it_on(rig):
+    started = []
+    rig._start_detector = lambda: started.append(1) or True
+    rig.chamber.det_power_on.sim_put(0)
+    thread, out = start(rig.pump)
+    until(lambda: waiting_for_pressure(rig))
+    rig.chamber.maxs.sim_put("2.0E-03")
+    until(lambda: "switches the WAXS detector on" in rig.status()["step"])
+    with pytest.raises(ChamberError, match="switched the power"):
+        rig.require_detector_power()
+    time.sleep(.1)
+    assert not started and rig.chamber.det_power.get() == 1
+    rig.chamber.det_power_on.sim_put(1)
+    thread.join(5)
+    assert out == {"result": "pumped"} and started == [1] and rig.status()["warning"] is None
+    rig.require_detector_power()
+
+
+def test_a_detector_that_gets_no_power_is_reported_and_not_started(rig):
+    started = []
+    rig._start_detector, rig.settle_timeout = lambda: started.append(1), .1
+    rig.chamber.det_power_on.sim_put(0)
+    thread, out = start(rig.pump)
+    until(lambda: waiting_for_pressure(rig))
+    rig.chamber.maxs.sim_put("2.0E-03")
+    thread.join(5)
+    assert out == {"result": "pumped"} and not started and "did not switch its power on" in rig.status()["warning"]
+
+
+def test_staff_change_the_latch_point_in_the_vacuum_ioc(rig):
+    latches = (rig.chamber.waxs_latch, rig.chamber.maxs_latch)
+    assert rig.set_latch(.005) == .005  # in air nothing is latched
+    assert [latch.torr.get() for latch in latches] == [.005, .01]  # gauge 9 keeps its own
+    rig.chamber.waxs.sim_put("3.0E-03")
+    rig.chamber.waxs_latch.status.sim_put(1)
+    with pytest.raises(ChamberError, match="close the valves"):
+        rig.set_latch(.0025)
+    for wrong in (.001, .02, float("nan")):
+        with pytest.raises(ChamberError, match="Choose"):
+            rig.set_latch(wrong)
+    rig.begin_experiment()
+    with pytest.raises(ChamberError, match="Wait"):
+        rig.set_latch(.007)
+    rig.end_experiment()
+    assert rig.set_latch(.007) == .007
+    rig._store.data[CHAMBER_KEY] = json.dumps(dict(state="pumping"))
+    with pytest.raises(ChamberError, match="Wait"):
+        rig.set_latch(.005)
+    assert [latch.torr.get() for latch in latches] == [.007, .01]
+
+
+def test_a_latch_point_that_is_not_taken_is_reported(rig, monkeypatch):
+    monkeypatch.setattr(rig.chamber.waxs_latch.torr, "put", lambda value: None)
+    with pytest.raises(ChamberError, match="did not take"):
+        rig.set_latch(.005)
 
 
 def test_vent_returns_only_at_atmosphere(rig):

@@ -268,6 +268,7 @@ def restartWAXS():
 
 #restartWAXS after pumping the vacuum below 0.5mbar
 def startWAXS():
+    chamber_control.require_detector_power()
     #telnet and restart camserver
     ready = yield from restartWAXS()
     if not ready:
@@ -339,6 +340,10 @@ def chamber_status():
 
 def chamber_clear():
     return chamber_control.clear()
+
+
+def chamber_set_latch(torr):
+    return chamber_control.set_latch(torr)
 
 
 def start_pump(start_waxs: bool = True):

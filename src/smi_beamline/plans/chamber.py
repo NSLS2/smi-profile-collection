@@ -23,6 +23,8 @@ from smi_beamline.devices.waxschamber import gauge_torr
 CHAMBER_KEY = "swaxsstatus:chamber"
 ACTIVE = ("pumping", "venting")
 BLOCKING = (*ACTIVE, "cancelled", "failed")
+LATCH_TORR = (2e-3, 9.9e-3)
+GATE_VALVES = ("waxs_saxs_valve", "upstream_valve")
 
 
 class ChamberError(RuntimeError):
@@ -39,8 +41,9 @@ class ChamberControl:
     limit = 20 * 60  # s until a sequence is reported as overdue; it is still watched after that
     vented_torr = 700
     must_be_vented_torr = 500
-    pumped_torr = 0.007
     valve_timeout = 15
+    settle_timeout = 300
+    enable_pause = 3.0  # s from a release by the equipment protection to the first command
     poll = 1.0
     publish_every = 5
     ttl = 30
@@ -71,6 +74,23 @@ class ChamberControl:
             pass  # no Redis: this session's own record is the best available
         with self._lock:
             return dict(self._doc) if self._doc else None
+
+    def _interlocked(self, *names):
+        """The sides of these gate valves that the equipment protection does not allow to open. Unreadable counts as not."""
+        found = []
+        for name in names:
+            for side in ("us", "ds"):
+                try:
+                    ok = getattr(getattr(self.chamber, name), side + "_ok").get() == 1
+                except Exception:
+                    ok = False
+                if not ok:
+                    found.append(f"{name} {side.upper()}")
+        return found
+
+    def _may_open(self, pressure):
+        # The gauge as well: a bypassed interlock must not open a vented chamber to the beamline.
+        return not self._interlocked(*GATE_VALVES) and pressure <= self.chamber.maxs_latch.torr.get()
 
     def _pressure_text(self):
         """The gauge as shown to people: a below-range reading is a limit, not a value."""
@@ -201,9 +221,10 @@ class ChamberControl:
             if pressure is not None and reached(pressure):
                 return
             if not self._doc["overdue"] and time.monotonic() - self._began > self.limit:
-                error = (f"Not at {goal} after {self.limit / 60:.0f} min "
+                shut = self._interlocked(*GATE_VALVES) if reached == self._may_open else []
+                error = (f"Still waiting for {goal} after {self.limit / 60:.0f} min "
                          f"(now {'unreadable' if pressure is None else f'{pressure:.3g} torr'}). "
-                         "Nothing was changed; still watching.")
+                         f"{'Interlocked: ' + ', '.join(shut) + '. ' if shut else ''}Nothing was changed; still watching.")
                 print(f"\n*** CHAMBER OVERDUE: {error} ***\n")
                 self._publish(overdue=True, error=error)
             self._wait(self.poll)
@@ -235,21 +256,31 @@ class ChamberControl:
             c.det_power.put(1)
             self._wait(5 * self.pause)
             self._move("Open", "turbo_valve")
-            self._wait_for_pressure(lambda p: p <= self.pumped_torr, f"{self.pumped_torr} torr")
+            while True:
+                self._wait_for_pressure(self._may_open, "both gate valves to be allowed to open")
+                self._wait(self.enable_pause * self.pause)
+                if not self._interlocked(*GATE_VALVES):
+                    break
             with self._lock:  # a cancel either lands before this or is refused
                 if self._cancel.is_set():
                     raise _Cancelled
                 self._cancellable = False
             self._move("Open", "waxs_saxs_valve")
             self._wait(5 * self.pause)
+            deadline = time.monotonic() + self.settle_timeout  # opening the first one can lift the pressure for a while
+            while self._interlocked("upstream_valve") and time.monotonic() < deadline:
+                self._wait(self.poll)
+                if not self._interlocked("upstream_valve"):
+                    self._wait(self.enable_pause * self.pause)
             self._move("Open", "upstream_valve")
             return self._start_waxs() if start_waxs and self._start_detector else None
 
         return self._run("pumping", "pumped", sequence)
 
     def _start_waxs(self):
-        self._step("starting the WAXS detector")
         try:
+            self._wait_for_detector_power()
+            self._step("starting the WAXS detector")
             if self._start_detector():
                 return None
             reason = "it did not report ready"
@@ -258,6 +289,23 @@ class ChamberControl:
         warning = f"WAXS DETECTOR DID NOT START ({reason}). Start it again before using it: button in Finch, or startWAXS."
         print(f"\n{'*' * 70}\n*** {warning}\n{'*' * 70}\n")
         return warning
+
+    def _wait_for_detector_power(self):
+        power = self.chamber.det_power_on
+        if power.get() != 1:
+            self._step("waiting until the safety system switches the WAXS detector on")
+            self.chamber.det_power.put(1)  # the command at the start of the pump-down came while it was not allowed
+            deadline = time.monotonic() + self.settle_timeout
+            while power.get() != 1:
+                if time.monotonic() > deadline:
+                    raise ChamberError(f"the safety system did not switch its power on within {self.settle_timeout:g} s")
+                self._wait(self.poll)
+        self._wait(self.enable_pause * self.pause)
+
+    def require_detector_power(self):
+        """Before the detector is started by hand."""
+        if self.chamber.det_power_on.get() != 1:
+            raise ChamberError("The safety system has switched the power of the WAXS detector off. It comes on with the vacuum")
 
     def vent(self):
         """Start the automatic bleed and return once the chamber is at atmosphere."""
@@ -294,6 +342,25 @@ class ChamberControl:
             if now.get("warning") and now.get("state") not in ACTIVE:
                 self._doc = dict(now, warning=None)
                 self._publish()
+
+    def set_latch(self, torr):
+        """Staff: the pressure below which the WAXS gauge (7) latches, in the vacuum IOC. The valves depend on this latch too."""
+        torr = float(torr)
+        if not LATCH_TORR[0] <= torr <= LATCH_TORR[1]:
+            raise ChamberError(f"Choose {LATCH_TORR[0]:g} to {LATCH_TORR[1]:g} torr")
+        with self._lock:
+            if self._experiment or (self.status() or {}).get("state") in ACTIVE:
+                raise ChamberError("Wait until the scan, the pumping or the venting has ended")
+            latch, pressure = self.chamber.waxs_latch, gauge_torr(self.chamber.waxs.get())
+            if latch.status.get() == 1 and pressure > torr:
+                raise ChamberError(f"The WAXS gauge reads {pressure:.2g} torr. Below that its latch could open and close the valves")
+            latch.torr.put(torr)
+            deadline = time.monotonic() + self.valve_timeout
+            while abs((read := latch.torr.get()) - torr) > .02 * torr:
+                if time.monotonic() > deadline:
+                    raise ChamberError(f"The vacuum IOC did not take {torr:g} torr. It now has {read:g}")
+                time.sleep(min(.2, self.poll))
+            return torr
 
     def start_plan(self, function, **kwargs):
         """Start a sequence from a queued plan and return once it is under way, or was refused.

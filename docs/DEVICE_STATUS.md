@@ -38,7 +38,7 @@ Classification constants are on the relevant classes/instances:
 - `SMIFastShutter.status_values`: 0 open, 7 not open.
 - `FrontEndShutterReadback.status_values`: 0 open, 1 not open.
 - `TwoButtonShutter.open_val` / `close_val`: existing per-valve polarity.
-- `Sample_Chamber.pumped_below` / `vented_above`: diagnostic thresholds.
+- `Sample_Chamber.vented_above`: diagnostic threshold. Pumped is the latch of the vacuum IOC (`waxs_latch`, `maxs_latch`).
 - `CRL.inserted_tolerance_mm`: strict absolute-position insertion tolerance.
 - `Pilatus.energy_match_tolerance_eV`: detector/beamline comparison tolerance.
 

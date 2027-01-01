@@ -166,7 +166,7 @@ def test_function_permissions():
         return check_if_function_allowed(name, group_name=group, user_group_permissions=permissions)
     for name in ('shutter_close_now', 'shutter_open_now', 'project_set'):
         assert allowed(name, 'gui') and allowed(name, 'primary')
-    for name in ('proposal_swap', 'chamber_clear', 'turn_off_suspenders'):
+    for name in ('proposal_swap', 'chamber_clear', 'chamber_set_latch', 'turn_off_suspenders'):
         assert not allowed(name, 'gui')
 
 

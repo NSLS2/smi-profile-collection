@@ -192,6 +192,7 @@ user_groups:
       - "chamber_cancel_pump"
       - "chamber_status"
       - "chamber_clear"                  # allow experiments after a failed or cancelled pump
+      - "chamber_set_latch"              # staff: the pressure at which the vacuum IOC calls the chamber pumped
       - "snapshot_save"                  # beam alignment snapshots; neither moves anything
       - "snapshot_remove"
       - "shutter_close_now"              # call both with run_in_background=True
