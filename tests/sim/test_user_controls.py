@@ -170,6 +170,19 @@ def test_function_permissions():
         assert not allowed(name, 'gui')
 
 
+def test_waiting_for_go_can_end_by_itself():
+    import time
+    t, engine = user_controls.go_signal(), RunEngine({}, context_managers=[])
+    began = time.monotonic()
+    engine(t['wait_for_go']('Look at the first film', timeout_s=.3))
+    assert .2 < time.monotonic() - began < 3
+    with pytest.raises(RuntimeError, match='Nothing is waiting'):
+        t['go_now']()
+    for wrong in (-1, float('nan')):
+        with pytest.raises(ValueError, match='time limit'):
+            engine(t['wait_for_go'](timeout_s=wrong))
+
+
 def test_a_plan_waits_until_somebody_presses_go():
     import threading
     import time

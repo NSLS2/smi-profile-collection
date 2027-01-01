@@ -106,13 +106,20 @@ def go_signal():
     """A plan that waits for somebody, and the function that lets it go on."""
     pressed, waiting = threading.Event(), threading.Event()
 
-    def wait_for_go(message: str = ''):
-        """Wait until somebody presses Go, such as after starting their own equipment. ``message`` says what for."""
+    def wait_for_go(message: str = '', timeout_s: float = None):
+        """Wait until somebody presses Go, such as after starting their own equipment. ``message`` says what for.
+
+        With ``timeout_s`` it goes on by itself after that many seconds, not counting a pause.
+        """
+        if timeout_s is not None and not (math.isfinite(timeout_s) and timeout_s >= 0):
+            raise ValueError('Expected a time limit in seconds, or none')
+        waited = 0.
         pressed.clear()
         waiting.set()
         try:
-            while not pressed.is_set():
+            while not pressed.is_set() and not (timeout_s and waited >= timeout_s):
                 yield from bps.sleep(.1)  # can be paused and stopped
+                waited += .1
         except RequestStop as exc:
             # A stopped plan counts as done, and the next one would start without the Go.
             raise RuntimeError('Stopped while waiting for Go. It waits again when the queue starts') from exc
